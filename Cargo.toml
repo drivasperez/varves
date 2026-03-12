@@ -3,4 +3,28 @@ name = "varves"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "varves"
+path = "src/main.rs"
+
 [dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+ignore = "0.4"
+oxc_allocator = "0.118"
+oxc_ast = "0.118"
+oxc_ast_visit = "0.118"
+oxc_parser = "0.118"
+oxc_span = "0.118"
+oxc_syntax = "0.118"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+serde_json = "1"
+tempfile = "3"

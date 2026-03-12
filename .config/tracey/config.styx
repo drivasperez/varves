@@ -1,0 +1,23 @@
+specs (
+    {
+        name codebase-metrics
+        prefix r
+        include (docs/spec/**/*.md)
+        impls (
+            {
+                name rust
+                include (
+                    src/**/*.rs
+                )
+                exclude (target/**)
+            }
+            {
+                name tests
+                include (
+                    tests/**/*.rs
+                )
+                exclude (target/**)
+            }
+        )
+    }
+)
