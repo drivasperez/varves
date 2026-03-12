@@ -634,6 +634,85 @@
   .stats-guide .equation .katex { font-size: 1.15em; }
 
   /* ------------------------------------------------------------------ */
+  /* Why varves?                                                          */
+  /* ------------------------------------------------------------------ */
+  .why-varves {
+    max-width: 52rem;
+    line-height: 1.75;
+  }
+  .why-varves h2 {
+    color: var(--fg-heading);
+    font-size: 1.4rem;
+    margin-top: 2.5rem;
+    margin-bottom: 0.6rem;
+  }
+  .why-varves h2:first-child { margin-top: 0; }
+  .why-varves p {
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+    margin-bottom: 1rem;
+  }
+  .why-varves .varve-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1.2rem;
+    margin: 1.5rem 0 2rem;
+  }
+  .why-varves .varve-gallery figure {
+    margin: 0;
+    background: var(--bg-card);
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .why-varves .varve-gallery figure img {
+    width: 100%;
+    height: 220px;
+    object-fit: cover;
+    display: block;
+  }
+  .why-varves .varve-gallery figcaption {
+    padding: 0.6rem 0.8rem;
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+    line-height: 1.4;
+  }
+  .why-varves .varve-gallery figcaption .credit {
+    opacity: 0.6;
+    font-size: 0.68rem;
+    margin-top: 0.2rem;
+  }
+  .why-varves blockquote {
+    border-left: 3px solid var(--accent-1);
+    margin: 1.5rem 0;
+    padding: 0.8rem 1.2rem;
+    background: rgba(79, 195, 247, 0.04);
+    border-radius: 0 6px 6px 0;
+    font-style: italic;
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+  }
+  .why-varves .analogy-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.1rem 2rem;
+    margin: 1.2rem 0;
+    font-size: 0.85rem;
+  }
+  .why-varves .analogy-grid dt {
+    color: var(--fg-heading);
+    font-weight: 600;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .why-varves .analogy-grid dd {
+    color: var(--fg-muted);
+    margin: 0;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Loading / error state                                               */
   /* ------------------------------------------------------------------ */
   #loading {
@@ -658,6 +737,7 @@
     <button class="active" data-tab="dashboard">Dashboard</button>
     <button data-tab="events">Events</button>
     <button data-tab="stats-guide">Statistics guide</button>
+    <button data-tab="why-varves">Why varves?</button>
   </div>
 
   <div id="tab-dashboard" class="tab-content active">
@@ -1015,6 +1095,86 @@
         median scores over time. The persistent hotspots table lists chronic offenders.
         The hotspot scatter plot maps commits (x-axis) against complexity (y-axis) for a
         selected month &mdash; the top-right quadrant is where you should focus refactoring effort.
+      </div>
+
+    </div>
+  </div>
+
+  <div id="tab-why-varves" class="tab-content">
+    <div class="why-varves">
+
+      <h2>Varves</h2>
+      <p>
+        A <strong>varve</strong> is a yearly layer of sediment in a lake. You get a light band
+        from the silt that washes in during spring snowmelt and a dark band from the clay that
+        settles out over winter. The word is Swedish &mdash; <em>varv</em>, meaning a turn or
+        a layer.
+      </p>
+      <p>
+        They&rsquo;re essentially tree rings in mud. Geologists have been counting them to
+        date things since the 1880s.
+      </p>
+
+      <div class="varve-gallery">
+        <figure>
+          <img src="img/baumkirchen.jpg"
+               alt="Varved clay near Baumkirchen, Austria" loading="lazy">
+          <figcaption>
+            Varved clay near Baumkirchen, Tyrol. Each light/dark pair is one year.
+            <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/sandend-bay.jpg"
+               alt="Glacial lake varves at Sandend Bay, Scotland" loading="lazy">
+          <figcaption>
+            Glacial lake varves at Sandend Bay, Scotland. Hiking pole for scale.
+            <div class="credit">Anne Burgess &middot; CC BY-SA 2.0</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/baumkirchen-macro.jpg"
+               alt="Close-up of varved clay" loading="lazy">
+          <figcaption>
+            Close-up. The broken section is about 1&nbsp;cm thick.
+            <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/brazil-varvito.jpg"
+               alt="280-million-year-old varvite in Brazil" loading="lazy">
+          <figcaption>
+            Permian varvite (~280 Mya) at Parque Geol&oacute;gico do Varvito, Itu, Brazil.
+            <div class="credit">Ricardo Dagnino &middot; CC BY-SA 4.0</div>
+          </figcaption>
+        </figure>
+      </div>
+
+      <h2>Why the name</h2>
+      <p>
+        This tool takes monthly snapshots of a codebase and stacks them up. Each snapshot is a
+        layer, and the layers add up over months and years. Things you can&rsquo;t see in any
+        single snapshot show up in the stack.
+      </p>
+
+      <div class="varve-gallery">
+        <figure>
+          <img src="img/de-geer-diagram.png"
+               alt="De Geer's varve correlation diagrams, 1912" loading="lazy">
+          <figcaption>
+            Gerard De Geer&rsquo;s varve correlation diagrams (1912). He matched layer-thickness
+            patterns across distant sites to build a 12,000-year chronology.
+            <div class="credit">Gerard De Geer &middot; Public domain</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/brandenburg.jpg"
+               alt="Varved clay in Brandenburg, Germany" loading="lazy">
+          <figcaption>
+            ~20,000-year-old varved clay in a pit in Brandenburg, Germany.
+            <div class="credit">Grabenstedt &middot; CC BY-SA 3.0</div>
+          </figcaption>
+        </figure>
       </div>
 
     </div>
@@ -125634,7 +125794,6 @@ function eventMarks(events) {
 
 function darkTheme() {
   return {
-    marginTop: 160,
     style: {
       background: "transparent",
       color: "var(--fg)",
@@ -126007,8 +126166,10 @@ function timeSeriesChart(data, opts) {
       })));
     }
 
+    const hasEvents = data.events && data.events.length > 0;
     const plotOpts = {
       ...darkTheme(),
+      ...(hasEvents ? { marginTop: 160 } : {}),
       width: w,
       height: opts.height || 340,
       x: { type: "time", label: null },
@@ -126212,8 +126373,10 @@ function chartChurn(data) {
   if (months.length === 0) return document.createTextNode("Not enough data for churn analysis (need 2+ months)");
 
   const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
   return Plot.plot({
     ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
     width: w,
     height: 280,
     x: { type: "time", label: null },
@@ -126363,8 +126526,10 @@ function chartChangeVolume(data) {
   const maxCommits = Math.max(...months.map((d) => d.total_commits || 0));
   const commitScale = maxCommits > 0 ? maxLines / maxCommits : 1;
 
+  const hasEvents = data.events && data.events.length > 0;
   const plot = Plot.plot({
     ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
     width: w,
     height: 340,
     x: { type: "time", label: null },
@@ -126409,8 +126574,10 @@ function chartHotspotTrend(data) {
   if (months.length === 0) return document.createTextNode("No hotspot data available. Run varves churn and pass --churn to the aggregator.");
 
   const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
   const plot = Plot.plot({
     ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
     width: w,
     height: 340,
     x: { type: "time", label: null },
@@ -126680,8 +126847,10 @@ function chartBumpChart(data) {
   topFiles.forEach((f, i) => fileColors.set(f, palette[i % palette.length]));
 
   const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
   const plot = Plot.plot({
     ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
     width: w,
     height: Math.max(340, topFiles.length * 20),
     x: { type: "time", label: null },
@@ -126889,8 +127058,10 @@ function chartNewcomerTimeline(data) {
   }
 
   const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
   const plot = Plot.plot({
     ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
     width: w,
     height: 280,
     x: { type: "time", label: null },
