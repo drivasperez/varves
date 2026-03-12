@@ -183,6 +183,76 @@
   body.presentation .chart-container { padding: 2rem; }
 
   /* ------------------------------------------------------------------ */
+  /* Hotspots table                                                      */
+  /* ------------------------------------------------------------------ */
+  .hotspot-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    font-family: var(--font-mono);
+  }
+  .hotspot-table th {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 2px solid #ffffff20;
+    color: var(--fg-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .hotspot-table th:hover {
+    color: var(--accent-1);
+  }
+  .hotspot-table th .sort-arrow {
+    margin-left: 0.3em;
+    opacity: 0.4;
+  }
+  .hotspot-table th.sorted .sort-arrow {
+    opacity: 1;
+    color: var(--accent-1);
+  }
+  .hotspot-table td {
+    padding: 0.4rem 0.75rem;
+    border-bottom: 1px solid #ffffff08;
+    white-space: nowrap;
+  }
+  .hotspot-table tr:hover td {
+    background: var(--bg-card-hover);
+  }
+  .hotspot-table td:first-child {
+    max-width: 400px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--accent-1);
+  }
+  .hotspot-table td.numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Month selector for scatter plot */
+  .month-selector {
+    margin-bottom: 1rem;
+  }
+  .month-selector select {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid #ffffff20;
+    border-radius: 4px;
+    padding: 0.3rem 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+  }
+  .month-selector label {
+    color: var(--fg-muted);
+    font-size: 0.82rem;
+    margin-right: 0.5rem;
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Loading / error state                                               */
   /* ------------------------------------------------------------------ */
   #loading {
@@ -7151,6 +7221,351 @@ function chartCoupling(data) {
 }
 
 // =========================================================================
+// Chart 7: Change volume over time
+// =========================================================================
+
+function chartChangeVolume(data) {
+  const months = data.months
+    .filter((d) => d.total_commits != null)
+    .map((d) => ({
+      ...d,
+      date: parseMonth(d.month),
+    }));
+
+  if (months.length === 0) return document.createTextNode("No churn data available. Run varves churn and pass --churn to the aggregator.");
+
+  const w = chartWidth();
+
+  // Scale commits to roughly same visual range as lines
+  const maxLines = Math.max(...months.map((d) => Math.max(d.total_lines_added || 0, d.total_lines_removed || 0)));
+  const maxCommits = Math.max(...months.map((d) => d.total_commits || 0));
+  const commitScale = maxCommits > 0 ? maxLines / maxCommits : 1;
+
+  const plot = Plot.plot({
+    ...darkTheme(),
+    width: w,
+    height: 340,
+    x: { type: "time", label: null },
+    y: { label: "Lines changed", grid: true },
+    marks: [
+      // Lines added (positive, green)
+      Plot.areaY(months, {
+        x: "date",
+        y: "total_lines_added",
+        fill: "var(--accent-2)",
+        fillOpacity: 0.25,
+        curve: "monotone-x",
+      }),
+      Plot.lineY(months, {
+        x: "date",
+        y: "total_lines_added",
+        stroke: "var(--accent-2)",
+        strokeWidth: 1.5,
+        curve: "monotone-x",
+      }),
+      // Lines removed (negative, red)
+      Plot.areaY(months, {
+        x: "date",
+        y: (d) => -(d.total_lines_removed || 0),
+        fill: "var(--accent-5)",
+        fillOpacity: 0.25,
+        curve: "monotone-x",
+      }),
+      Plot.lineY(months, {
+        x: "date",
+        y: (d) => -(d.total_lines_removed || 0),
+        stroke: "var(--accent-5)",
+        strokeWidth: 1.5,
+        curve: "monotone-x",
+      }),
+      // Commits as scaled line on secondary axis
+      Plot.lineY(months, {
+        x: "date",
+        y: (d) => (d.total_commits || 0) * commitScale,
+        stroke: "var(--accent-6)",
+        strokeWidth: 2,
+        strokeDasharray: "6,3",
+        curve: "monotone-x",
+      }),
+      Plot.ruleY([0], { stroke: "var(--fg-muted)", strokeOpacity: 0.3 }),
+      ...eventMarks(data.events),
+      Plot.tip(months, Plot.pointerX({
+        x: "date",
+        title: (d) =>
+          `${d.month}\n+${fmt.num(d.total_lines_added)} added\n-${fmt.num(d.total_lines_removed)} removed\n${fmt.num(d.total_commits)} commits\n${fmt.num(d.files_changed)} files changed`,
+      })),
+    ],
+  });
+
+  const legend = document.createElement("div");
+  legend.style.cssText = "display:flex;gap:1.5rem;margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+  legend.innerHTML = `
+    <span><span style="color:var(--accent-2)">&#9644;</span> Lines added</span>
+    <span><span style="color:var(--accent-5)">&#9644;</span> Lines removed</span>
+    <span><span style="color:var(--accent-6)">&#9644;</span> Commits (scaled)</span>
+  `;
+
+  const wrapper = document.createElement("div");
+  wrapper.appendChild(plot);
+  wrapper.appendChild(legend);
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 8: Hotspot score trend
+// =========================================================================
+
+function chartHotspotTrend(data) {
+  const months = data.months
+    .filter((d) => d.hotspot_summary != null)
+    .map((d) => ({
+      ...d,
+      date: parseMonth(d.month),
+    }));
+
+  if (months.length === 0) return document.createTextNode("No hotspot data available. Run varves churn and pass --churn to the aggregator.");
+
+  const w = chartWidth();
+  const plot = Plot.plot({
+    ...darkTheme(),
+    width: w,
+    height: 340,
+    x: { type: "time", label: null },
+    y: { label: "Hotspot score", grid: true },
+    marks: [
+      Plot.areaY(months, {
+        x: "date",
+        y1: (d) => d.hotspot_summary.median_hotspot_score,
+        y2: (d) => d.hotspot_summary.p90_hotspot_score,
+        fill: "var(--accent-3)",
+        fillOpacity: 0.12,
+        curve: "monotone-x",
+      }),
+      Plot.lineY(months, {
+        x: "date",
+        y: (d) => d.hotspot_summary.p90_hotspot_score,
+        stroke: "var(--accent-3)",
+        strokeWidth: 2,
+        curve: "monotone-x",
+      }),
+      Plot.lineY(months, {
+        x: "date",
+        y: (d) => d.hotspot_summary.median_hotspot_score,
+        stroke: "var(--accent-2)",
+        strokeWidth: 2,
+        curve: "monotone-x",
+      }),
+      ...eventMarks(data.events),
+      Plot.tip(months, Plot.pointerX({
+        x: "date",
+        title: (d) =>
+          `${d.month}\nP90: ${fmt.num(d.hotspot_summary.p90_hotspot_score)}\nMedian: ${fmt.num(d.hotspot_summary.median_hotspot_score)}\nMean: ${fmt.num(d.hotspot_summary.mean_hotspot_score)}`,
+      })),
+    ],
+  });
+
+  const legend = document.createElement("div");
+  legend.style.cssText = "display:flex;gap:1.5rem;margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+  legend.innerHTML = `
+    <span><span style="color:var(--accent-3)">&#9644;</span> P90 hotspot score</span>
+    <span><span style="color:var(--accent-2)">&#9644;</span> Median hotspot score</span>
+    <span style="opacity:0.6">Shaded: median&ndash;P90 band</span>
+  `;
+
+  const wrapper = document.createElement("div");
+  wrapper.appendChild(plot);
+  wrapper.appendChild(legend);
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 9: Persistent hotspots table
+// =========================================================================
+
+function chartPersistentHotspots(data) {
+  const hotspots = data.persistent_hotspots;
+  if (!hotspots || hotspots.length === 0) {
+    return document.createTextNode("No persistent hotspots found (files must appear in top 20 for 3+ months).");
+  }
+
+  const wrapper = document.createElement("div");
+
+  const table = document.createElement("table");
+  table.className = "hotspot-table";
+
+  const columns = [
+    { key: "file", label: "File", numeric: false },
+    { key: "months_in_top_20", label: "Months in Top 20", numeric: true },
+    { key: "total_commits", label: "Total Commits", numeric: true },
+    { key: "avg_complexity", label: "Avg Complexity", numeric: true },
+    { key: "peak_hotspot_score", label: "Peak Score", numeric: true },
+  ];
+
+  // Track sort state
+  let sortKey = "months_in_top_20";
+  let sortAsc = false;
+
+  function renderTable() {
+    const sorted = [...hotspots].sort((a, b) => {
+      const av = a[sortKey], bv = b[sortKey];
+      if (typeof av === "string") return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+      return sortAsc ? av - bv : bv - av;
+    });
+
+    table.innerHTML = "";
+
+    // Header
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    for (const col of columns) {
+      const th = document.createElement("th");
+      th.textContent = col.label;
+      const arrow = document.createElement("span");
+      arrow.className = "sort-arrow";
+      arrow.textContent = sortKey === col.key ? (sortAsc ? " \u25B2" : " \u25BC") : " \u25BC";
+      th.appendChild(arrow);
+      if (sortKey === col.key) th.classList.add("sorted");
+      th.addEventListener("click", () => {
+        if (sortKey === col.key) {
+          sortAsc = !sortAsc;
+        } else {
+          sortKey = col.key;
+          sortAsc = col.key === "file"; // default ascending for file name
+        }
+        renderTable();
+      });
+      headerRow.appendChild(th);
+    }
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    // Body
+    const tbody = document.createElement("tbody");
+    for (const row of sorted) {
+      const tr = document.createElement("tr");
+      for (const col of columns) {
+        const td = document.createElement("td");
+        if (col.numeric) {
+          td.className = "numeric";
+          td.textContent = col.key === "avg_complexity"
+            ? fmt.dec(row[col.key], 1)
+            : fmt.num(row[col.key]);
+        } else {
+          td.textContent = row[col.key];
+          td.title = row[col.key]; // full path on hover
+        }
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+  }
+
+  renderTable();
+  wrapper.appendChild(table);
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 10: Hotspot scatter plot
+// =========================================================================
+
+function chartHotspotScatter(data) {
+  const monthsWithHotspots = data.months.filter((d) => d.top_hotspots && d.top_hotspots.length > 0);
+  if (monthsWithHotspots.length === 0) {
+    return document.createTextNode("No hotspot data available. Run varves churn and pass --churn to the aggregator.");
+  }
+
+  const wrapper = document.createElement("div");
+
+  // Month selector
+  const selectorDiv = document.createElement("div");
+  selectorDiv.className = "month-selector";
+  const label = document.createElement("label");
+  label.textContent = "Month:";
+  selectorDiv.appendChild(label);
+
+  const select = document.createElement("select");
+  for (const m of monthsWithHotspots) {
+    const opt = document.createElement("option");
+    opt.value = m.month;
+    opt.textContent = m.month;
+    select.appendChild(opt);
+  }
+  // Default to latest month
+  select.value = monthsWithHotspots[monthsWithHotspots.length - 1].month;
+  selectorDiv.appendChild(select);
+  wrapper.appendChild(selectorDiv);
+
+  const chartDiv = document.createElement("div");
+  wrapper.appendChild(chartDiv);
+
+  function renderScatter(month) {
+    const monthData = data.months.find((d) => d.month === month);
+    if (!monthData || !monthData.top_hotspots) return;
+
+    // Use ALL files from top_hotspots for the scatter
+    // We need to show: x=commits, y=max_cognitive_complexity, size=lines_added
+    const files = monthData.top_hotspots;
+
+    // Sort by hotspot_score to find top 5 for labels
+    const sorted = [...files].sort((a, b) => b.hotspot_score - a.hotspot_score);
+    const top5 = new Set(sorted.slice(0, 5).map((f) => f.file));
+
+    const maxAdded = Math.max(...files.map((f) => f.lines_added), 1);
+
+    const w = chartWidth();
+    const plot = Plot.plot({
+      ...darkTheme(),
+      width: w,
+      height: 400,
+      x: { label: "Commits", grid: true },
+      y: { label: "Max cognitive complexity", grid: true },
+      r: { range: [3, 30] },
+      marks: [
+        Plot.dot(files, {
+          x: "commits",
+          y: "max_cognitive_complexity",
+          r: (d) => Math.sqrt(d.lines_added / maxAdded) * 25 + 3,
+          fill: "var(--accent-3)",
+          fillOpacity: 0.5,
+          stroke: "var(--accent-3)",
+          strokeOpacity: 0.8,
+          title: (d) =>
+            `${d.file}\nCommits: ${d.commits}\nComplexity: ${d.max_cognitive_complexity}\nLines added: ${d.lines_added}\nHotspot: ${d.hotspot_score}`,
+        }),
+        // Labels for top 5
+        Plot.text(
+          files.filter((f) => top5.has(f.file)),
+          {
+            x: "commits",
+            y: "max_cognitive_complexity",
+            text: (d) => d.file.split("/").pop(),
+            dy: -12,
+            fill: "var(--fg)",
+            fontSize: 10,
+          }
+        ),
+      ],
+    });
+
+    chartDiv.innerHTML = "";
+    chartDiv.appendChild(plot);
+
+    // Size legend
+    const sizeLegend = document.createElement("div");
+    sizeLegend.style.cssText = "margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+    sizeLegend.textContent = "Dot size = lines added. Top-right quadrant = high churn + high complexity (refactor targets).";
+    chartDiv.appendChild(sizeLegend);
+  }
+
+  renderScatter(select.value);
+  select.addEventListener("change", () => renderScatter(select.value));
+
+  return wrapper;
+}
+
+// =========================================================================
 // Section builder helper
 // =========================================================================
 
@@ -7238,6 +7653,33 @@ async function render() {
     "Module coupling",
     "Average imports and reverse-imports per file. Rising coupling increases the blast radius of changes.",
     chartCoupling(data)
+  ));
+
+  // Churn-dependent charts (7-10)
+  const hasChurn = data.months.some((d) => d.total_commits != null);
+
+  appEl.appendChild(section(
+    "Change volume over time",
+    "Lines added (green, above) and removed (red, below) per month. Dashed yellow line tracks commit count on a scaled axis.",
+    chartChangeVolume(data)
+  ));
+
+  appEl.appendChild(section(
+    "Hotspot score trend",
+    "P90 and median hotspot scores (commits \u00D7 complexity) over time. Rising P90 means your worst maintenance burdens are growing.",
+    chartHotspotTrend(data)
+  ));
+
+  appEl.appendChild(section(
+    "Persistent hotspots",
+    "Files appearing in the top 20 hotspots for 3 or more months. These are your highest-priority refactoring targets.",
+    chartPersistentHotspots(data)
+  ));
+
+  appEl.appendChild(section(
+    "Hotspot scatter plot",
+    "Each dot is a file: x = commits (churn), y = cognitive complexity. Dot size reflects lines added. Top-right quadrant files need attention.",
+    chartHotspotScatter(data)
   ));
 }
 

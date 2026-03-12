@@ -9,7 +9,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
 
 /// Default exclusion patterns baked into the tool.
-const DEFAULT_EXCLUSIONS: &[&str] = &[
+pub const DEFAULT_EXCLUSIONS: &[&str] = &[
     "**/*.test.ts",
     "**/*.test.tsx",
     "**/*.spec.ts",
@@ -26,7 +26,7 @@ const DEFAULT_EXCLUSIONS: &[&str] = &[
 ];
 
 /// Build a `GlobSet` from the default exclusions plus any user-supplied patterns.
-fn build_exclusion_set(extra_excludes: &[String]) -> Result<GlobSet> {
+pub fn build_exclusion_set(extra_excludes: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in DEFAULT_EXCLUSIONS {
         builder.add(Glob::new(pattern)?);

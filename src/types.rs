@@ -51,6 +51,49 @@ pub struct RawFileMetrics {
     pub imports: Vec<String>,
 }
 
+/// Churn metrics for a single file within one monthly interval.
+#[derive(Debug, Clone, Serialize)]
+pub struct FileChurn {
+    /// Path relative to the repository root.
+    pub file: String,
+    /// Number of commits that touched this file in the interval.
+    pub commits: usize,
+    /// Total lines added across all commits.
+    pub lines_added: usize,
+    /// Total lines removed across all commits.
+    pub lines_removed: usize,
+    /// Number of unique commit authors who touched this file.
+    pub distinct_authors: usize,
+}
+
+/// Churn data for a single monthly interval.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChurnInterval {
+    /// Month in YYYY-MM format.
+    pub month: String,
+    /// Commit hash at the start of the interval.
+    pub start_commit: Option<String>,
+    /// Commit hash at the end of the interval.
+    pub end_commit: Option<String>,
+    /// Total commits in the interval.
+    pub total_commits: usize,
+    /// Per-file churn records (only files with >= 1 commit).
+    pub files: Vec<FileChurn>,
+}
+
+/// Top-level churn output.
+#[derive(Debug, Serialize)]
+pub struct ChurnReport {
+    /// ISO 8601 timestamp of when the report was generated.
+    pub generated_at: String,
+    /// Path to the analysed repository.
+    pub repo: String,
+    /// Branch that was walked.
+    pub branch: String,
+    /// Per-month churn intervals.
+    pub intervals: Vec<ChurnInterval>,
+}
+
 impl RawFileMetrics {
     /// Convert to final `FileMetrics` with an empty `imported_by` list.
     pub fn into_file_metrics(self) -> FileMetrics {

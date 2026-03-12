@@ -1,0 +1,492 @@
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use git2::{DiffOptions, Repository, Sort};
+use globset::GlobSet;
+
+use crate::types::{ChurnInterval, ChurnReport, FileChurn};
+use crate::walk;
+
+/// Parsed YYYY-MM value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct YearMonth {
+    year: i32,
+    month: u32,
+}
+
+impl YearMonth {
+    fn parse(s: &str) -> Result<Self> {
+        let parts: Vec<&str> = s.split('-').collect();
+        anyhow::ensure!(parts.len() == 2, "expected YYYY-MM format, got {s:?}");
+        let year: i32 = parts[0].parse().context("invalid year")?;
+        let month: u32 = parts[1].parse().context("invalid month")?;
+        anyhow::ensure!((1..=12).contains(&month), "month must be 1-12, got {month}");
+        Ok(YearMonth { year, month })
+    }
+
+    fn to_string(&self) -> String {
+        format!("{:04}-{:02}", self.year, self.month)
+    }
+
+    /// Return the first day of this month as a Unix timestamp (UTC midnight).
+    fn first_day_timestamp(&self) -> i64 {
+        use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
+        let date = NaiveDate::from_ymd_opt(self.year, self.month, 1).unwrap();
+        let dt = date.and_time(NaiveTime::MIN);
+        Utc.from_utc_datetime(&dt).timestamp()
+    }
+
+    fn next(&self) -> YearMonth {
+        if self.month == 12 {
+            YearMonth {
+                year: self.year + 1,
+                month: 1,
+            }
+        } else {
+            YearMonth {
+                year: self.year,
+                month: self.month + 1,
+            }
+        }
+    }
+}
+
+/// Accumulates per-file stats while walking commits.
+#[derive(Debug, Default)]
+struct FileAccum {
+    commits: usize,
+    lines_added: usize,
+    lines_removed: usize,
+    authors: HashSet<String>,
+}
+
+/// Run the churn analysis.
+pub fn run(
+    repo_path: &Path,
+    branch: &str,
+    since: &str,
+    until: &str,
+    extra_excludes: &[String],
+) -> Result<ChurnReport> {
+    let repo = Repository::open(repo_path).context("failed to open git repository")?;
+    let exclusions = walk::build_exclusion_set(extra_excludes)?;
+
+    let since_ym = YearMonth::parse(since)?;
+    let until_ym = YearMonth::parse(until)?;
+    anyhow::ensure!(since_ym <= until_ym, "--since must be <= --until");
+
+    // Resolve the branch tip.
+    let branch_ref = repo
+        .find_branch(branch, git2::BranchType::Local)
+        .or_else(|_| {
+            // Try remote tracking branch (e.g. origin/main).
+            let remote_name = format!("origin/{branch}");
+            repo.find_branch(&remote_name, git2::BranchType::Remote)
+        })
+        .with_context(|| format!("branch {branch:?} not found"))?;
+    let branch_tip = branch_ref
+        .get()
+        .peel_to_commit()
+        .context("cannot peel branch to commit")?;
+
+    // Collect all first-parent commits on the branch with their timestamps.
+    let mut revwalk = repo.revwalk()?;
+    revwalk.push(branch_tip.id())?;
+    revwalk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+    revwalk.simplify_first_parent()?;
+
+    let earliest_ts = since_ym.first_day_timestamp();
+    let mut branch_commits: Vec<(git2::Oid, i64)> = Vec::new();
+    for oid_result in revwalk {
+        let oid = oid_result?;
+        let commit = repo.find_commit(oid)?;
+        let ts = commit.time().seconds();
+        if ts < earliest_ts {
+            // Keep one commit before the range for boundary detection, then stop.
+            branch_commits.push((oid, ts));
+            break;
+        }
+        branch_commits.push((oid, ts));
+    }
+    // Oldest first.
+    branch_commits.reverse();
+
+    // Walk each monthly interval.
+    let mut intervals = Vec::new();
+    let mut current = since_ym;
+    while current <= until_ym {
+        let interval_start = current.first_day_timestamp();
+        let interval_end = current.next().first_day_timestamp();
+
+        let interval =
+            compute_interval(&repo, &branch_commits, &exclusions, &current, interval_start, interval_end)?;
+        intervals.push(interval);
+        current = current.next();
+    }
+
+    Ok(ChurnReport {
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        repo: repo_path.to_string_lossy().into_owned(),
+        branch: branch.to_string(),
+        intervals,
+    })
+}
+
+fn compute_interval(
+    repo: &Repository,
+    branch_commits: &[(git2::Oid, i64)],
+    exclusions: &GlobSet,
+    ym: &YearMonth,
+    interval_start: i64,
+    interval_end: i64,
+) -> Result<ChurnInterval> {
+    // Find commits in this interval.
+    let commits_in_interval: Vec<git2::Oid> = branch_commits
+        .iter()
+        .filter(|(_, ts)| *ts >= interval_start && *ts < interval_end)
+        .map(|(oid, _)| *oid)
+        .collect();
+
+    // Boundary commits: last commit before interval start, last commit before interval end.
+    let start_commit = branch_commits
+        .iter()
+        .filter(|(_, ts)| *ts < interval_start)
+        .last()
+        .map(|(oid, _)| oid.to_string());
+
+    let end_commit = branch_commits
+        .iter()
+        .filter(|(_, ts)| *ts < interval_end)
+        .last()
+        .map(|(oid, _)| oid.to_string());
+
+    if commits_in_interval.is_empty() {
+        return Ok(ChurnInterval {
+            month: ym.to_string(),
+            start_commit,
+            end_commit,
+            total_commits: 0,
+            files: Vec::new(),
+        });
+    }
+
+    let mut accum: HashMap<String, FileAccum> = HashMap::new();
+
+    for &oid in &commits_in_interval {
+        let commit = match repo.find_commit(oid) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("warning: cannot read commit {oid}: {e}");
+                continue;
+            }
+        };
+
+        let author = commit
+            .author()
+            .name()
+            .unwrap_or("unknown")
+            .to_string();
+
+        // Diff against first parent (first-parent traversal).
+        let parent_tree = if commit.parent_count() > 0 {
+            match commit.parent(0) {
+                Ok(p) => p.tree().ok(),
+                Err(e) => {
+                    eprintln!("warning: cannot get parent of {oid}: {e}");
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
+
+        let commit_tree = match commit.tree() {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("warning: cannot get tree for {oid}: {e}");
+                continue;
+            }
+        };
+
+        let mut diff_opts = DiffOptions::new();
+        let diff = match repo.diff_tree_to_tree(
+            parent_tree.as_ref(),
+            Some(&commit_tree),
+            Some(&mut diff_opts),
+        ) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("warning: cannot diff commit {oid}: {e}");
+                continue;
+            }
+        };
+
+        // Iterate over diff deltas to get per-file stats.
+        for delta_idx in 0..diff.deltas().len() {
+            let delta = diff.deltas().nth(delta_idx).unwrap();
+            let file_path = delta
+                .new_file()
+                .path()
+                .or_else(|| delta.old_file().path());
+            let file_path = match file_path {
+                Some(p) => p,
+                None => continue,
+            };
+
+            let path_str = file_path.to_string_lossy().to_string();
+
+            // Apply exclusion globs.
+            if exclusions.is_match(file_path) {
+                continue;
+            }
+
+            // We need to compute line stats via the patch.
+            let mut lines_added: usize = 0;
+            let mut lines_removed: usize = 0;
+
+            if let Ok(patch) = git2::Patch::from_diff(&diff, delta_idx) {
+                if let Some(patch) = patch {
+                    let (_, adds, dels) = patch.line_stats().unwrap_or((0, 0, 0));
+                    lines_added = adds;
+                    lines_removed = dels;
+                }
+            }
+
+            let entry = accum.entry(path_str).or_default();
+            entry.commits += 1;
+            entry.lines_added += lines_added;
+            entry.lines_removed += lines_removed;
+            entry.authors.insert(author.clone());
+        }
+    }
+
+    // Build sorted file list (only files with >= 1 commit, sorted by commits descending).
+    let mut files: Vec<FileChurn> = accum
+        .into_iter()
+        .map(|(path, acc)| FileChurn {
+            file: path,
+            commits: acc.commits,
+            lines_added: acc.lines_added,
+            lines_removed: acc.lines_removed,
+            distinct_authors: acc.authors.len(),
+        })
+        .collect();
+    files.sort_by(|a, b| b.commits.cmp(&a.commits).then_with(|| a.file.cmp(&b.file)));
+
+    Ok(ChurnInterval {
+        month: ym.to_string(),
+        start_commit,
+        end_commit,
+        total_commits: commits_in_interval.len(),
+        files,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    /// Create a git repo with some commits for testing.
+    fn setup_test_repo() -> (TempDir, Repository) {
+        let tmp = TempDir::new().unwrap();
+        let repo = Repository::init(tmp.path()).unwrap();
+
+        // Configure author.
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Test Author").unwrap();
+        config.set_str("user.email", "test@example.com").unwrap();
+
+        (tmp, repo)
+    }
+
+    fn make_commit(
+        repo: &Repository,
+        path: &Path,
+        file: &str,
+        content: &str,
+        message: &str,
+        time_seconds: i64,
+    ) -> git2::Oid {
+        let full_path = path.join(file);
+        if let Some(parent) = full_path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&full_path, content).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new(file)).unwrap();
+        index.write().unwrap();
+        let tree_oid = index.write_tree().unwrap();
+        let tree = repo.find_tree(tree_oid).unwrap();
+
+        let sig = git2::Signature::new("Test Author", "test@example.com", &git2::Time::new(time_seconds, 0))
+            .unwrap();
+
+        let parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+        let parents: Vec<&git2::Commit> = parent.iter().collect();
+
+        repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)
+            .unwrap()
+    }
+
+    #[test]
+    fn year_month_parse_and_next() {
+        let ym = YearMonth::parse("2024-06").unwrap();
+        assert_eq!(ym.year, 2024);
+        assert_eq!(ym.month, 6);
+        let next = ym.next();
+        assert_eq!(next.year, 2024);
+        assert_eq!(next.month, 7);
+
+        let dec = YearMonth::parse("2024-12").unwrap();
+        let jan = dec.next();
+        assert_eq!(jan.year, 2025);
+        assert_eq!(jan.month, 1);
+    }
+
+    #[test]
+    fn year_month_parse_rejects_invalid() {
+        assert!(YearMonth::parse("2024").is_err());
+        assert!(YearMonth::parse("2024-13").is_err());
+        assert!(YearMonth::parse("2024-00").is_err());
+        assert!(YearMonth::parse("abc-01").is_err());
+    }
+
+    #[test]
+    fn churn_basic_single_month() {
+        let (tmp, repo) = setup_test_repo();
+
+        // Create initial commit in Jan 2024.
+        // Jan 15, 2024 00:00:00 UTC
+        let jan_ts = 1705276800;
+        make_commit(&repo, tmp.path(), "src/index.ts", "line1\nline2\n", "initial", jan_ts);
+
+        // Second commit in Jan 2024 modifying the file.
+        let jan_ts2 = jan_ts + 86400;
+        make_commit(
+            &repo,
+            tmp.path(),
+            "src/index.ts",
+            "line1\nline2\nline3\n",
+            "add line",
+            jan_ts2,
+        );
+
+        // Create branch ref named "main".
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("main", &head_commit, true).unwrap();
+
+        let report = run(tmp.path(), "main", "2024-01", "2024-01", &[]).unwrap();
+
+        assert_eq!(report.intervals.len(), 1);
+        let interval = &report.intervals[0];
+        assert_eq!(interval.month, "2024-01");
+        assert_eq!(interval.total_commits, 2);
+        assert!(!interval.files.is_empty());
+
+        let file = interval.files.iter().find(|f| f.file == "src/index.ts").unwrap();
+        assert_eq!(file.commits, 2);
+        assert_eq!(file.distinct_authors, 1);
+        assert!(file.lines_added > 0);
+    }
+
+    #[test]
+    fn churn_excludes_files() {
+        let (tmp, repo) = setup_test_repo();
+
+        let jan_ts = 1705276800;
+        make_commit(&repo, tmp.path(), "src/index.ts", "code\n", "init", jan_ts);
+        make_commit(
+            &repo,
+            tmp.path(),
+            "src/index.test.ts",
+            "test\n",
+            "add test",
+            jan_ts + 100,
+        );
+
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("main", &head_commit, true).unwrap();
+
+        let report = run(tmp.path(), "main", "2024-01", "2024-01", &[]).unwrap();
+        let interval = &report.intervals[0];
+
+        // Test file should be excluded by default exclusions.
+        assert!(interval.files.iter().all(|f| !f.file.contains("test")));
+    }
+
+    #[test]
+    fn churn_empty_month() {
+        let (tmp, repo) = setup_test_repo();
+
+        // Commit only in Jan 2024.
+        let jan_ts = 1705276800;
+        make_commit(&repo, tmp.path(), "src/index.ts", "code\n", "init", jan_ts);
+
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("main", &head_commit, true).unwrap();
+
+        // Ask for Feb 2024, which has no commits.
+        let report = run(tmp.path(), "main", "2024-02", "2024-02", &[]).unwrap();
+        assert_eq!(report.intervals.len(), 1);
+        assert_eq!(report.intervals[0].total_commits, 0);
+        assert!(report.intervals[0].files.is_empty());
+    }
+
+    #[test]
+    fn churn_multiple_authors() {
+        let (tmp, repo) = setup_test_repo();
+        let jan_ts = 1705276800;
+
+        // First commit by Author A.
+        make_commit(&repo, tmp.path(), "src/index.ts", "line1\n", "a", jan_ts);
+
+        // Second commit by Author B — need to create with different signature.
+        fs::write(tmp.path().join("src/index.ts"), "line1\nline2\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("src/index.ts")).unwrap();
+        index.write().unwrap();
+        let tree_oid = index.write_tree().unwrap();
+        let tree = repo.find_tree(tree_oid).unwrap();
+        let sig_b = git2::Signature::new("Other Dev", "other@example.com", &git2::Time::new(jan_ts + 100, 0))
+            .unwrap();
+        let parent = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.commit(Some("HEAD"), &sig_b, &sig_b, "b", &tree, &[&parent])
+            .unwrap();
+
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("main", &head_commit, true).unwrap();
+
+        let report = run(tmp.path(), "main", "2024-01", "2024-01", &[]).unwrap();
+        let file = report.intervals[0]
+            .files
+            .iter()
+            .find(|f| f.file == "src/index.ts")
+            .unwrap();
+        assert_eq!(file.distinct_authors, 2);
+    }
+
+    #[test]
+    fn churn_sorts_by_commits_descending() {
+        let (tmp, repo) = setup_test_repo();
+        let jan_ts = 1705276800;
+
+        // File A: 3 commits.
+        make_commit(&repo, tmp.path(), "a.ts", "1\n", "a1", jan_ts);
+        make_commit(&repo, tmp.path(), "a.ts", "1\n2\n", "a2", jan_ts + 100);
+        make_commit(&repo, tmp.path(), "a.ts", "1\n2\n3\n", "a3", jan_ts + 200);
+
+        // File B: 1 commit.
+        make_commit(&repo, tmp.path(), "b.ts", "x\n", "b1", jan_ts + 300);
+
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("main", &head_commit, true).unwrap();
+
+        let report = run(tmp.path(), "main", "2024-01", "2024-01", &[]).unwrap();
+        let files = &report.intervals[0].files;
+        assert!(files.len() >= 2);
+        assert!(files[0].commits >= files[1].commits);
+    }
+}

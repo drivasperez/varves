@@ -3,11 +3,13 @@
  * varves-aggregate.ts
  *
  * Reads per-month snapshot JSON files produced by varves-harness.sh,
- * computes aggregated time-series metrics, and outputs a single JSON
- * object suitable for the varves visualisation page.
+ * optionally joins with churn data from `varves churn`, computes
+ * aggregated time-series metrics (including hotspot analysis), and
+ * outputs a single JSON object suitable for the varves visualisation page.
  *
  * Usage:
  *   npx tsx scripts/varves-aggregate.ts --snapshots-dir ./varves-snapshots
+ *   npx tsx scripts/varves-aggregate.ts --snapshots-dir ./varves-snapshots --churn churn.json
  *   npx tsx scripts/varves-aggregate.ts --snapshots-dir ./varves-snapshots --embed vis/index.html
  */
 
@@ -47,8 +49,51 @@ interface EventAnnotation {
 }
 
 // ---------------------------------------------------------------------------
+// Types — churn input (from varves churn)
+// ---------------------------------------------------------------------------
+
+interface ChurnFileEntry {
+  file: string;
+  commits: number;
+  lines_added: number;
+  lines_removed: number;
+  distinct_authors: number;
+}
+
+interface ChurnInterval {
+  month: string;
+  start_commit: string | null;
+  end_commit: string | null;
+  total_commits: number;
+  files: ChurnFileEntry[];
+}
+
+interface ChurnReport {
+  generated_at: string;
+  repo: string;
+  branch: string;
+  intervals: ChurnInterval[];
+}
+
+// ---------------------------------------------------------------------------
 // Types — aggregated output
 // ---------------------------------------------------------------------------
+
+interface HotspotEntry {
+  file: string;
+  commits: number;
+  lines_added: number;
+  lines_removed: number;
+  distinct_authors: number;
+  max_cognitive_complexity: number;
+  hotspot_score: number;
+}
+
+interface HotspotSummary {
+  mean_hotspot_score: number;
+  median_hotspot_score: number;
+  p90_hotspot_score: number;
+}
 
 interface MonthAggregate {
   month: string;
@@ -69,6 +114,23 @@ interface MonthAggregate {
   removed_files: number | null;
   surviving_files: number | null;
   churn_ratio: number | null;
+  // Churn fields (null when no churn data)
+  total_commits: number | null;
+  files_changed: number | null;
+  total_lines_added: number | null;
+  total_lines_removed: number | null;
+  change_volume: number | null;
+  // Hotspot fields (null when no churn data)
+  top_hotspots: HotspotEntry[] | null;
+  hotspot_summary: HotspotSummary | null;
+}
+
+interface PersistentHotspot {
+  file: string;
+  months_in_top_20: number;
+  total_commits: number;
+  avg_complexity: number;
+  peak_hotspot_score: number;
 }
 
 interface HistogramBin {
@@ -82,6 +144,7 @@ interface AggregatedOutput {
   months: MonthAggregate[];
   distributions: Record<string, HistogramBin[]>;
   events: EventAnnotation[];
+  persistent_hotspots: PersistentHotspot[];
 }
 
 // ---------------------------------------------------------------------------
@@ -93,12 +156,14 @@ function parseArgs(): {
   eventsPath: string | null;
   outputPath: string | null;
   embedPath: string | null;
+  churnPath: string | null;
 } {
   const args = process.argv.slice(2);
   let snapshotsDir = "./varves-snapshots";
   let eventsPath: string | null = null;
   let outputPath: string | null = null;
   let embedPath: string | null = null;
+  let churnPath: string | null = null;
 
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -114,6 +179,9 @@ function parseArgs(): {
       case "--embed":
         embedPath = args[++i];
         break;
+      case "--churn":
+        churnPath = args[++i];
+        break;
       case "--help":
       case "-h":
         console.error(
@@ -121,6 +189,7 @@ function parseArgs(): {
 
 Options:
   --snapshots-dir <path>  Directory with per-month JSON files (default: ./varves-snapshots)
+  --churn <path>          Path to varves churn JSON output for hotspot analysis
   --events <path>         Path to events.json for annotations
   --output <path>         Output file path (default: stdout)
   --embed <html-path>     Inject aggregated JSON into the HTML file's <script id="varves-data"> tag`
@@ -132,7 +201,7 @@ Options:
     }
   }
 
-  return { snapshotsDir, eventsPath, outputPath, embedPath };
+  return { snapshotsDir, eventsPath, outputPath, embedPath, churnPath };
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +246,10 @@ function buildHistogram(
   return bins;
 }
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 // ---------------------------------------------------------------------------
 // Snapshot processing
 // ---------------------------------------------------------------------------
@@ -201,9 +274,69 @@ function loadSnapshots(dir: string): Snapshot[] {
   return snapshots.sort((a, b) => a.month.localeCompare(b.month));
 }
 
+function loadChurnData(path: string): Map<string, ChurnInterval> {
+  const raw = readFileSync(path, "utf-8");
+  const report = JSON.parse(raw) as ChurnReport;
+  const map = new Map<string, ChurnInterval>();
+  for (const interval of report.intervals) {
+    map.set(interval.month, interval);
+  }
+  return map;
+}
+
+function computeHotspots(
+  snapshot: Snapshot,
+  churnInterval: ChurnInterval
+): { topHotspots: HotspotEntry[]; summary: HotspotSummary } {
+  // Build lookup from snapshot files by relative path
+  const snapshotMap = new Map<string, FileEntry>();
+  for (const f of snapshot.files) {
+    snapshotMap.set(f.file, f);
+  }
+
+  // Join churn files with snapshot files
+  const allHotspots: HotspotEntry[] = [];
+  for (const churnFile of churnInterval.files) {
+    const snapshotFile = snapshotMap.get(churnFile.file);
+    if (!snapshotFile) continue;
+
+    const score = churnFile.commits * snapshotFile.max_cognitive_complexity;
+    allHotspots.push({
+      file: churnFile.file,
+      commits: churnFile.commits,
+      lines_added: churnFile.lines_added,
+      lines_removed: churnFile.lines_removed,
+      distinct_authors: churnFile.distinct_authors,
+      max_cognitive_complexity: snapshotFile.max_cognitive_complexity,
+      hotspot_score: score,
+    });
+  }
+
+  // Sort by hotspot_score descending
+  allHotspots.sort((a, b) => b.hotspot_score - a.hotspot_score);
+
+  // Top 20
+  const topHotspots = allHotspots.slice(0, 20);
+
+  // Summary across all files that had any churn
+  const scores = allHotspots
+    .filter((h) => h.hotspot_score > 0)
+    .map((h) => h.hotspot_score)
+    .sort((a, b) => a - b);
+
+  const summary: HotspotSummary = {
+    mean_hotspot_score: round2(mean(scores)),
+    median_hotspot_score: round2(median(scores)),
+    p90_hotspot_score: round2(percentile(scores, 90)),
+  };
+
+  return { topHotspots, summary };
+}
+
 function aggregateSnapshot(
   snapshot: Snapshot,
-  prevSnapshot: Snapshot | null
+  prevSnapshot: Snapshot | null,
+  churnInterval: ChurnInterval | undefined
 ): MonthAggregate {
   const { files, month, commit } = snapshot;
 
@@ -228,7 +361,7 @@ function aggregateSnapshot(
   const avgImports = mean(files.map((f) => f.imports.length));
   const avgImportedBy = mean(files.map((f) => f.imported_by.length));
 
-  // Churn analysis
+  // Churn analysis (file-level new/removed)
   let newFiles: number | null = null;
   let removedFiles: number | null = null;
   let survivingFiles: number | null = null;
@@ -256,6 +389,27 @@ function aggregateSnapshot(
         : 0;
   }
 
+  // Git churn metrics (from varves churn)
+  let totalCommits: number | null = null;
+  let filesChanged: number | null = null;
+  let totalLinesAdded: number | null = null;
+  let totalLinesRemoved: number | null = null;
+  let changeVolume: number | null = null;
+  let topHotspots: HotspotEntry[] | null = null;
+  let hotspotSummary: HotspotSummary | null = null;
+
+  if (churnInterval) {
+    totalCommits = churnInterval.total_commits;
+    filesChanged = churnInterval.files.length;
+    totalLinesAdded = churnInterval.files.reduce((s, f) => s + f.lines_added, 0);
+    totalLinesRemoved = churnInterval.files.reduce((s, f) => s + f.lines_removed, 0);
+    changeVolume = totalLinesAdded + totalLinesRemoved;
+
+    const hotspots = computeHotspots(snapshot, churnInterval);
+    topHotspots = hotspots.topHotspots;
+    hotspotSummary = hotspots.summary;
+  }
+
   return {
     month,
     commit,
@@ -264,17 +418,24 @@ function aggregateSnapshot(
     total_blank_lines: totalBlankLines,
     total_functions: totalFunctions,
     total_any_count: totalAnyCount,
-    any_per_kloc: Math.round(anyPerKloc * 100) / 100,
-    complexity_median: Math.round(complexityMedian * 100) / 100,
-    complexity_p90: Math.round(complexityP90 * 100) / 100,
-    complexity_p99: Math.round(complexityP99 * 100) / 100,
-    complexity_mean: Math.round(complexityMean * 100) / 100,
-    avg_imports_per_file: Math.round(avgImports * 100) / 100,
-    avg_imported_by_per_file: Math.round(avgImportedBy * 100) / 100,
+    any_per_kloc: round2(anyPerKloc),
+    complexity_median: round2(complexityMedian),
+    complexity_p90: round2(complexityP90),
+    complexity_p99: round2(complexityP99),
+    complexity_mean: round2(complexityMean),
+    avg_imports_per_file: round2(avgImports),
+    avg_imported_by_per_file: round2(avgImportedBy),
     new_files: newFiles,
     removed_files: removedFiles,
     surviving_files: survivingFiles,
     churn_ratio: churnRatio !== null ? Math.round(churnRatio * 1000) / 1000 : null,
+    total_commits: totalCommits,
+    files_changed: filesChanged,
+    total_lines_added: totalLinesAdded,
+    total_lines_removed: totalLinesRemoved,
+    change_volume: changeVolume,
+    top_hotspots: topHotspots,
+    hotspot_summary: hotspotSummary,
   };
 }
 
@@ -306,12 +467,53 @@ function selectDistributionMonths(months: string[]): string[] {
   return [...selected].sort();
 }
 
+function computePersistentHotspots(months: MonthAggregate[]): PersistentHotspot[] {
+  // Track how often each file appears in top_hotspots
+  const fileStats = new Map<
+    string,
+    { months: number; totalCommits: number; complexities: number[]; peakScore: number }
+  >();
+
+  for (const m of months) {
+    if (!m.top_hotspots) continue;
+    for (const h of m.top_hotspots) {
+      const existing = fileStats.get(h.file) || {
+        months: 0,
+        totalCommits: 0,
+        complexities: [],
+        peakScore: 0,
+      };
+      existing.months += 1;
+      existing.totalCommits += h.commits;
+      existing.complexities.push(h.max_cognitive_complexity);
+      existing.peakScore = Math.max(existing.peakScore, h.hotspot_score);
+      fileStats.set(h.file, existing);
+    }
+  }
+
+  const persistent: PersistentHotspot[] = [];
+  for (const [file, stats] of fileStats) {
+    if (stats.months >= 3) {
+      persistent.push({
+        file,
+        months_in_top_20: stats.months,
+        total_commits: stats.totalCommits,
+        avg_complexity: round2(mean(stats.complexities)),
+        peak_hotspot_score: stats.peakScore,
+      });
+    }
+  }
+
+  persistent.sort((a, b) => b.months_in_top_20 - a.months_in_top_20);
+  return persistent;
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
 function main() {
-  const { snapshotsDir, eventsPath, outputPath, embedPath } = parseArgs();
+  const { snapshotsDir, eventsPath, outputPath, embedPath, churnPath } = parseArgs();
 
   // Load snapshots
   const absDir = resolve(snapshotsDir);
@@ -328,11 +530,24 @@ function main() {
 
   console.error(`Loaded ${snapshots.length} snapshots`);
 
+  // Load churn data if provided
+  let churnByMonth: Map<string, ChurnInterval> | null = null;
+  if (churnPath) {
+    const absChurn = resolve(churnPath);
+    if (!existsSync(absChurn)) {
+      console.error(`error: churn file not found: ${absChurn}`);
+      process.exit(1);
+    }
+    churnByMonth = loadChurnData(absChurn);
+    console.error(`Loaded churn data: ${churnByMonth.size} intervals`);
+  }
+
   // Aggregate each month
   const months: MonthAggregate[] = [];
   for (let i = 0; i < snapshots.length; i++) {
     const prev = i > 0 ? snapshots[i - 1] : null;
-    months.push(aggregateSnapshot(snapshots[i], prev));
+    const churnInterval = churnByMonth?.get(snapshots[i].month);
+    months.push(aggregateSnapshot(snapshots[i], prev, churnInterval));
   }
 
   // Build distributions for selected months
@@ -367,12 +582,19 @@ function main() {
     console.error(`Loaded ${events.length} events`);
   }
 
+  // Compute persistent hotspots
+  const persistentHotspots = computePersistentHotspots(months);
+  if (persistentHotspots.length > 0) {
+    console.error(`Found ${persistentHotspots.length} persistent hotspots (top 20 for 3+ months)`);
+  }
+
   // Build output
   const output: AggregatedOutput = {
     generated_at: new Date().toISOString(),
     months,
     distributions,
     events,
+    persistent_hotspots: persistentHotspots,
   };
 
   const json = JSON.stringify(output, null, 2);
