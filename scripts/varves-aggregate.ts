@@ -47,6 +47,7 @@ interface Snapshot {
 interface EventAnnotation {
   date: string;
   label: string;
+  type?: string;
   color?: string;
 }
 
@@ -1409,7 +1410,7 @@ function main() {
       process.exit(1);
     }
 
-    html = html.replace(tagRe, `$1\n${json}\n$3`);
+    html = html.replace(tagRe, (_, open, _body, close) => `${open}\n${json}\n${close}`);
     writeFileSync(embedPath, html);
     console.error(`Embedded data into ${embedPath}`);
 

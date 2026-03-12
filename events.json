@@ -1,0 +1,21 @@
+[
+  { "date": "2019-11-01", "label": "Watershed founded", "type": "company" },
+  { "date": "2021-02-24", "label": "Series A: $14M", "type": "company" },
+  { "date": "2021-06-29", "label": "GitHub Copilot preview", "type": "ai" },
+  { "date": "2022-02-08", "label": "Series B: $70M", "type": "company" },
+  { "date": "2022-06-21", "label": "GitHub Copilot GA", "type": "ai" },
+  { "date": "2022-11-30", "label": "ChatGPT launches", "type": "ai" },
+  { "date": "2023-03-01", "label": "Claude 1 released", "type": "ai" },
+  { "date": "2023-03-14", "label": "GPT-4 released", "type": "ai" },
+  { "date": "2023-04-11", "label": "Acquired VitalMetrics", "type": "company" },
+  { "date": "2023-07-11", "label": "Claude 2 released", "type": "ai" },
+  { "date": "2024-02-01", "label": "Series C: $100M", "type": "company" },
+  { "date": "2024-03-04", "label": "Claude 3 (Opus/Sonnet/Haiku)", "type": "ai" },
+  { "date": "2024-03-12", "label": "Devin AI announced", "type": "ai" },
+  { "date": "2024-04-08", "label": "Watershed CSRD launch", "type": "company" },
+  { "date": "2024-06-20", "label": "Claude 3.5 Sonnet", "type": "ai" },
+  { "date": "2025-02-01", "label": "Claude Code preview", "type": "ai" },
+  { "date": "2025-05-01", "label": "Claude Code GA / Claude 4", "type": "ai" },
+  { "date": "2025-05-22", "label": "Open CEDA launch", "type": "company" },
+  { "date": "2025-09-23", "label": "AI Product Footprints", "type": "company" }
+]
