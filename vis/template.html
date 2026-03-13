@@ -328,6 +328,37 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
+  .table-truncated {
+    position: relative;
+  }
+  .table-truncated.collapsed tbody tr:nth-child(n+11) {
+    display: none;
+  }
+  .table-truncated.collapsed::after {
+    content: "";
+    position: absolute;
+    bottom: 2.2rem;
+    left: 0;
+    right: 0;
+    height: 4rem;
+    background: linear-gradient(transparent, var(--bg));
+    pointer-events: none;
+  }
+  .table-show-all {
+    display: block;
+    margin: 0.5rem auto 0;
+    background: none;
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--fg-muted);
+    padding: 0.4rem 1.2rem;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+  .table-show-all:hover {
+    color: var(--fg);
+    border-color: rgba(255,255,255,0.25);
+  }
 
   /* ------------------------------------------------------------------ */
   /* Chart controls (rolling avg toggle, etc.)                          */
@@ -591,12 +622,7 @@
     border-radius: 50%;
     border: 2px solid var(--bg);
   }
-  .events-timeline .tl-item[data-type="company"]::before {
-    background: var(--accent-2);
-  }
-  .events-timeline .tl-item[data-type="ai"]::before {
-    background: var(--accent-4);
-  }
+  /* Event type colours are assigned dynamically — see assignEventTypeColors() */
   .events-timeline .tl-date {
     font-family: var(--font-mono);
     font-size: 0.78rem;
@@ -615,14 +641,7 @@
     border-radius: 3px;
     flex-shrink: 0;
   }
-  .events-timeline .tl-type[data-type="company"] {
-    color: var(--accent-2);
-    background: rgba(129, 199, 132, 0.1);
-  }
-  .events-timeline .tl-type[data-type="ai"] {
-    color: var(--accent-4);
-    background: rgba(206, 147, 216, 0.1);
-  }
+  /* Event type badge colours are assigned dynamically — see assignEventTypeColors() */
   .events-legend {
     display: flex;
     gap: 1.5rem;
@@ -937,14 +956,47 @@ function chartWidth() {
   return Math.min(document.querySelector(".container").clientWidth - 48, 1152);
 }
 
-const EVENT_TYPE_COLORS = {
-  company: "var(--accent-2)",
-  ai: "var(--accent-4)",
-};
+// Colour palette for event types — assigned dynamically from distinct types in the data.
+const EVENT_TYPE_PALETTE = [
+  { css: "var(--accent-2)", rgb: "129, 199, 132" },
+  { css: "var(--accent-4)", rgb: "206, 147, 216" },
+  { css: "var(--accent-1)", rgb: "100, 181, 246" },
+  { css: "var(--accent-5)", rgb: "239, 154, 154" },
+  { css: "var(--accent-3)", rgb: "255, 213, 79" },
+  { css: "var(--accent-6, #80cbc4)", rgb: "128, 203, 196" },
+  { css: "var(--accent-7, #ffab91)", rgb: "255, 171, 145" },
+  { css: "var(--accent-8, #b0bec5)", rgb: "176, 190, 197" },
+];
+let EVENT_TYPE_COLORS = {};
+
+function assignEventTypeColors(events) {
+  const types = [...new Set(events.map(e => e.type).filter(Boolean))];
+  EVENT_TYPE_COLORS = {};
+  types.forEach((t, i) => {
+    EVENT_TYPE_COLORS[t] = EVENT_TYPE_PALETTE[i % EVENT_TYPE_PALETTE.length];
+  });
+
+  // Inject dynamic CSS for timeline dots and badges.
+  const rules = types.map(t => {
+    const c = EVENT_TYPE_COLORS[t];
+    return `
+      .events-timeline .tl-item[data-type="${t}"]::before { background: ${c.css}; }
+      .events-timeline .tl-type[data-type="${t}"] { color: ${c.css}; background: rgba(${c.rgb}, 0.1); }
+    `;
+  }).join("");
+  let styleEl = document.getElementById("event-type-styles");
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = "event-type-styles";
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = rules;
+}
 
 function eventColor(d) {
   if (d.color) return d.color;
-  return EVENT_TYPE_COLORS[d.type] || "var(--event-line)";
+  const entry = EVENT_TYPE_COLORS[d.type];
+  return entry ? entry.css : "var(--event-line)";
 }
 
 function eventMarks(events) {
@@ -1892,7 +1944,29 @@ function chartPersistentHotspots(data) {
   }
 
   renderTable();
-  wrapper.appendChild(table);
+
+  const VISIBLE_ROWS = 10;
+  if (hotspots.length > VISIBLE_ROWS) {
+    const truncated = document.createElement("div");
+    truncated.className = "table-truncated collapsed";
+    truncated.appendChild(table);
+
+    const btn = document.createElement("button");
+    btn.className = "table-show-all";
+    btn.textContent = `Show all ${hotspots.length} hotspots`;
+    btn.addEventListener("click", () => {
+      truncated.classList.toggle("collapsed");
+      btn.textContent = truncated.classList.contains("collapsed")
+        ? `Show all ${hotspots.length} hotspots`
+        : "Show less";
+    });
+
+    wrapper.appendChild(truncated);
+    wrapper.appendChild(btn);
+  } else {
+    wrapper.appendChild(table);
+  }
+
   return wrapper;
 }
 
@@ -2196,37 +2270,39 @@ function chartSparklines(data) {
     value.style.color = current > oldest ? "var(--accent-5)" : current < oldest ? "var(--accent-2)" : "var(--fg-muted)";
     item.appendChild(value);
 
-    // Sparkline chart
-    const spark = Plot.plot({
-      ...darkTheme(),
-      width: 160,
-      height: 40,
-      x: { type: "time", label: null, axis: null },
-      y: { label: null, axis: null, zero: true },
-      marks: [
-        Plot.areaY(history, {
-          x: "date",
-          y: "complexity",
-          fill: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
-          fillOpacity: 0.15,
-          curve: "monotone-x",
-        }),
-        Plot.lineY(history, {
-          x: "date",
-          y: "complexity",
-          stroke: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
-          strokeWidth: 1.5,
-          curve: "monotone-x",
-        }),
-        Plot.dot([history[history.length - 1]], {
-          x: "date",
-          y: "complexity",
-          fill: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
-          r: 3,
-        }),
-      ],
-    });
-    item.appendChild(spark);
+    // Sparkline chart — need at least 2 points for a meaningful line.
+    if (history.length >= 2) {
+      const spark = Plot.plot({
+        ...darkTheme(),
+        width: 160,
+        height: 40,
+        x: { type: "time", label: null, axis: null },
+        y: { label: null, axis: null, zero: true },
+        marks: [
+          Plot.areaY(history, {
+            x: "date",
+            y: "complexity",
+            fill: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
+            fillOpacity: 0.15,
+            curve: "monotone-x",
+          }),
+          Plot.lineY(history, {
+            x: "date",
+            y: "complexity",
+            stroke: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
+            strokeWidth: 1.5,
+            curve: "monotone-x",
+          }),
+          Plot.dot([history[history.length - 1]], {
+            x: "date",
+            y: "complexity",
+            fill: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
+            r: 3,
+          }),
+        ],
+      });
+      item.appendChild(spark);
+    }
 
     grid.appendChild(item);
   }
@@ -2547,6 +2623,11 @@ async function render() {
   loadingEl.style.display = "none";
   appEl.style.display = "block";
 
+  // Assign colours to event types from the data.
+  if (fullData.events && fullData.events.length > 0) {
+    assignEventTypeColors(fullData.events);
+  }
+
   const allMonths = fullData.months.map((m) => m.month);
 
   // Date range state
@@ -2861,7 +2942,8 @@ function renderEventsTimeline(data, container) {
   legend.className = "events-legend";
   const types = [...new Set(events.map((e) => e.type).filter(Boolean))];
   for (const t of types) {
-    const color = EVENT_TYPE_COLORS[t] || "var(--fg-muted)";
+    const entry = EVENT_TYPE_COLORS[t];
+    const color = entry ? entry.css : "var(--fg-muted)";
     const span = document.createElement("span");
     span.innerHTML = `<span class="dot" style="background:${color}"></span> ${t}`;
     legend.appendChild(span);

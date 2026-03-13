@@ -70,6 +70,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
     let churn_until = until_ym.to_string();
     let churn_excludes = excludes.to_vec();
     let churn_mp = mp.clone();
+    let churn_cache_dir = config.cache_dir.to_path_buf();
 
     let churn_handle = std::thread::spawn(move || {
         let start = Instant::now();
@@ -80,6 +81,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
             &churn_until,
             &churn_excludes,
             Some(&churn_mp),
+            Some(&churn_cache_dir),
         );
         (result, start.elapsed())
     });

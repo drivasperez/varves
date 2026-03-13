@@ -27,10 +27,11 @@ pub fn run(
     until: &str,
     extra_excludes: &[String],
 ) -> Result<ChurnReport> {
-    run_with_progress(repo_path, branch, since, until, extra_excludes, None)
+    run_with_progress(repo_path, branch, since, until, extra_excludes, None, None)
 }
 
 /// Run the churn analysis, optionally registering progress bars on a `MultiProgress`.
+/// If `cache_dir` is provided, per-month churn intervals are cached and reused.
 pub fn run_with_progress(
     repo_path: &Path,
     branch: &str,
@@ -38,6 +39,7 @@ pub fn run_with_progress(
     until: &str,
     extra_excludes: &[String],
     mp: Option<&MultiProgress>,
+    cache_dir: Option<&Path>,
 ) -> Result<ChurnReport> {
     let repo = Repository::open(repo_path).context("failed to open git repository")?;
     let exclusions = walk::build_exclusion_set(extra_excludes)?;
@@ -132,9 +134,52 @@ pub fn run_with_progress(
         let interval_start = current.first_day_timestamp();
         let interval_end = current.next().first_day_timestamp();
 
+        // Cache key: the last commit before the interval end uniquely determines
+        // all commits in the interval.  If new commits land, this hash changes.
+        let end_commit_oid = branch_commits
+            .iter()
+            .rev()
+            .find(|(_, ts)| *ts < interval_end)
+            .map(|(oid, _)| *oid);
+        let cache_key = end_commit_oid.map(|oid| {
+            let s = oid.to_string();
+            s[..10.min(s.len())].to_string()
+        });
+
+        // Try loading from cache.
+        let cached = cache_dir
+            .zip(cache_key.as_deref())
+            .and_then(|(dir, key)| {
+                let path = dir.join(format!("churn-{}-{}.json", current, key));
+                std::fs::read_to_string(&path).ok()
+            })
+            .and_then(|content| serde_json::from_str::<ChurnInterval>(&content).ok());
+
+        if let Some(interval) = cached {
+            // Skip the commits in this interval for the progress bar.
+            let n = branch_commits
+                .iter()
+                .filter(|(_, ts)| *ts >= interval_start && *ts < interval_end)
+                .count();
+            pb.inc(n as u64);
+            pb.set_message(format!("{} (cached)", current));
+            intervals.push(interval);
+            current = current.next();
+            continue;
+        }
+
         pb.set_message(current.to_string());
         let interval =
             compute_interval(&repo, &branch_commits, &exclusions, &current, interval_start, interval_end, &pb)?;
+
+        // Write to cache.
+        if let Some((dir, key)) = cache_dir.zip(cache_key.as_deref()) {
+            let path = dir.join(format!("churn-{}-{}.json", current, key));
+            if let Ok(content) = serde_json::to_string_pretty(&interval) {
+                let _ = std::fs::write(&path, content);
+            }
+        }
+
         intervals.push(interval);
         current = current.next();
     }
@@ -503,5 +548,42 @@ mod tests {
         let files = &report.intervals[0].files;
         assert!(files.len() >= 2);
         assert!(files[0].commits >= files[1].commits);
+    }
+
+    #[test]
+    fn churn_caching_reuses_results() {
+        let (tmp, repo) = setup_test_repo();
+        let jan_ts = 1705276800;
+
+        make_commit(&repo, tmp.path(), "src/index.ts", "line1\n", "init", jan_ts);
+        make_commit(&repo, tmp.path(), "src/index.ts", "line1\nline2\n", "add", jan_ts + 100);
+
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("main", &head_commit, true).unwrap();
+
+        let cache_dir = tmp.path().join("cache");
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        // First run — populates cache.
+        let r1 = run_with_progress(
+            tmp.path(), "main", "2024-01", "2024-01", &[], None, Some(&cache_dir),
+        ).unwrap();
+
+        // Verify cache file was written.
+        let cache_files: Vec<_> = fs::read_dir(&cache_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("churn-"))
+            .collect();
+        assert_eq!(cache_files.len(), 1, "expected one churn cache file");
+
+        // Second run — should produce identical results from cache.
+        let r2 = run_with_progress(
+            tmp.path(), "main", "2024-01", "2024-01", &[], None, Some(&cache_dir),
+        ).unwrap();
+
+        assert_eq!(r1.intervals.len(), r2.intervals.len());
+        assert_eq!(r1.intervals[0].total_commits, r2.intervals[0].total_commits);
+        assert_eq!(r1.intervals[0].files.len(), r2.intervals[0].files.len());
     }
 }
