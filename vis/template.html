@@ -124,6 +124,73 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Table of contents                                                   */
+  /* ------------------------------------------------------------------ */
+  .toc {
+    margin-bottom: 2rem;
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .toc-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.65rem 1rem;
+    background: var(--bg-card);
+    border: none;
+    color: var(--fg-muted);
+    font-family: var(--font-body);
+    font-size: 0.82rem;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+  .toc-toggle:hover { color: var(--fg); }
+  .toc-toggle .toc-arrow {
+    transition: transform 0.2s;
+    font-size: 0.7rem;
+  }
+  .toc.open .toc-toggle .toc-arrow { transform: rotate(180deg); }
+  .toc-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: none;
+    background: var(--bg-surface);
+  }
+  .toc.open .toc-list { display: block; }
+  .toc-list li { border-top: 1px solid rgba(255,255,255,0.04); }
+  .toc-list a {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    padding: 0.5rem 1rem;
+    color: var(--fg-muted);
+    text-decoration: none;
+    font-size: 0.84rem;
+    transition: color 0.15s, background 0.15s;
+  }
+  .toc-list a:hover {
+    color: var(--fg);
+    background: rgba(255,255,255,0.03);
+  }
+  .toc-list a .toc-num {
+    color: var(--accent-1);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    opacity: 0.6;
+    min-width: 1.4em;
+  }
+  .toc-list a.toc-active {
+    color: var(--fg-heading);
+    background: rgba(255,255,255,0.04);
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Chart sections                                                      */
   /* ------------------------------------------------------------------ */
   section.chart-section {
@@ -2546,6 +2613,7 @@ function section(title, description, chartContent, methodBox) {
 function chapter(title, intro) {
   const div = document.createElement("div");
   div.className = "chapter-heading";
+  div.id = "ch-" + title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
   const h2 = document.createElement("h2");
   h2.textContent = title;
   div.appendChild(h2);
@@ -2920,6 +2988,12 @@ async function render() {
     fill.style.right = (100 - pctHi) + "%";
   }
   updateSliderUI();
+
+  // Table of contents
+  const tocEl = document.createElement("nav");
+  tocEl.className = "toc open";
+  tocEl.setAttribute("aria-label", "Table of contents");
+  appEl.appendChild(tocEl);
 
   // Chart container — everything below the range bar gets re-rendered
   const chartArea = document.createElement("div");
@@ -3355,6 +3429,65 @@ async function render() {
 
     const appendix = document.getElementById("appendix-why");
     if (appendix) appendix.style.display = "block";
+
+    // ── Build table of contents from rendered chapters ──────────────
+
+    buildTOC();
+  }
+
+  let tocObserver = null;
+
+  function buildTOC() {
+    const chapters = chartArea.querySelectorAll(".chapter-heading[id]");
+    if (chapters.length === 0) { tocEl.style.display = "none"; return; }
+    tocEl.style.display = "";
+
+    const wasOpen = tocEl.classList.contains("open");
+    tocEl.innerHTML = "";
+
+    const toggle = document.createElement("button");
+    toggle.className = "toc-toggle";
+    toggle.innerHTML = `Contents <span class="toc-arrow">\u25BC</span>`;
+    toggle.addEventListener("click", () => tocEl.classList.toggle("open"));
+    tocEl.appendChild(toggle);
+
+    const list = document.createElement("ol");
+    list.className = "toc-list";
+
+    chapters.forEach((ch, i) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "#" + ch.id;
+      const num = document.createElement("span");
+      num.className = "toc-num";
+      num.textContent = (i + 1).toString();
+      a.appendChild(num);
+      a.appendChild(document.createTextNode(ch.querySelector("h2").textContent));
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        ch.scrollIntoView({ behavior: "smooth", block: "start" });
+        history.replaceState(null, "", "#" + ch.id);
+      });
+      li.appendChild(a);
+      list.appendChild(li);
+    });
+
+    tocEl.appendChild(list);
+    if (wasOpen) tocEl.classList.add("open");
+
+    // Scroll-spy: highlight active chapter
+    if (tocObserver) tocObserver.disconnect();
+    tocObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          for (const a of list.querySelectorAll("a")) {
+            a.classList.toggle("toc-active", a.getAttribute("href") === "#" + id);
+          }
+        }
+      }
+    }, { rootMargin: "0px 0px -70% 0px" });
+    chapters.forEach((ch) => tocObserver.observe(ch));
   }
 
   minSlider.addEventListener("input", () => {
