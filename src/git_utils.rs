@@ -27,6 +27,20 @@ impl YearMonth {
         Utc.from_utc_datetime(&dt).timestamp()
     }
 
+    pub fn prev(&self) -> YearMonth {
+        if self.month == 1 {
+            YearMonth {
+                year: self.year - 1,
+                month: 12,
+            }
+        } else {
+            YearMonth {
+                year: self.year,
+                month: self.month - 1,
+            }
+        }
+    }
+
     pub fn next(&self) -> YearMonth {
         if self.month == 12 {
             YearMonth {
@@ -154,5 +168,28 @@ mod tests {
         let range = ym.range_to(&ym);
         assert_eq!(range.len(), 1);
         assert_eq!(range[0], ym);
+    }
+
+    #[test]
+    fn prev_wraps_year_boundary() {
+        let jan = YearMonth { year: 2025, month: 1 };
+        let prev = jan.prev();
+        assert_eq!(prev.year, 2024);
+        assert_eq!(prev.month, 12);
+    }
+
+    #[test]
+    fn prev_within_year() {
+        let jun = YearMonth { year: 2024, month: 6 };
+        let prev = jun.prev();
+        assert_eq!(prev.year, 2024);
+        assert_eq!(prev.month, 5);
+    }
+
+    #[test]
+    fn prev_next_roundtrip() {
+        let ym = YearMonth { year: 2024, month: 7 };
+        assert_eq!(ym.prev().next(), ym);
+        assert_eq!(ym.next().prev(), ym);
     }
 }

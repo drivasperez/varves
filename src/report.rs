@@ -49,11 +49,13 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
     let until_ym = match config.until {
         Some(s) => YearMonth::parse(s)?,
         None => {
+            // Default to last fully completed month (current month is partial).
             let now = chrono::Utc::now();
             YearMonth {
                 year: chrono::Datelike::year(&now),
                 month: chrono::Datelike::month(&now),
             }
+            .prev()
         }
     };
 
@@ -271,5 +273,50 @@ mod tests {
         assert!(output.exists());
         let html = fs::read_to_string(&output).unwrap();
         assert!(html.contains("<script id=\"varves-data\""));
+    }
+
+    #[test]
+    fn default_until_excludes_current_partial_month() {
+        // When --until is not specified, the report should stop at the previous
+        // month to avoid a misleading partial-month data point.
+        let (_tmp, repo_path) = setup_test_repo();
+
+        let now = chrono::Utc::now();
+        let current = YearMonth {
+            year: chrono::Datelike::year(&now),
+            month: chrono::Datelike::month(&now),
+        };
+        let expected_last = current.prev();
+
+        let cache_dir = _tmp.path().join("cache");
+        let output = _tmp.path().join("report.html");
+
+        let result = run_report(&ReportConfig {
+            repo_path: &repo_path,
+            branch: "main",
+            since: Some("2024-01"),
+            until: None, // <-- no explicit until
+            events_path: None,
+            excludes: &[],
+            group_by: 1,
+            output: &output,
+            json_mode: false,
+            cache_dir: &cache_dir,
+            parallelism: 1,
+        });
+        assert!(result.is_ok(), "report failed: {:?}", result.err());
+
+        let html = fs::read_to_string(&output).unwrap();
+        // The last month in the data should be the previous month, not the current one.
+        assert!(
+            html.contains(&expected_last.to_string()),
+            "expected last month {} in output",
+            expected_last
+        );
+        assert!(
+            !html.contains(&format!("\"month\":\"{}\"", current)),
+            "current partial month {} should not appear in output",
+            current
+        );
     }
 }

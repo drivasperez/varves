@@ -523,29 +523,85 @@
   /* Date range filter                                                   */
   /* ------------------------------------------------------------------ */
   .date-range-bar {
+    margin-bottom: 1.5rem;
+  }
+  .date-range-bar .range-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    font-family: var(--font-mono);
+    color: var(--fg-muted);
+    margin-bottom: 0.3rem;
+  }
+  .date-range-bar .range-labels .range-info {
+    color: var(--fg-muted);
+    font-size: 0.72rem;
+    opacity: 0.7;
+  }
+  .date-range-bar .range-slider-wrap {
+    position: relative;
+    height: 2rem;
+  }
+  .date-range-bar .range-slider-wrap input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    pointer-events: none;
+    margin: 0;
+    z-index: 2;
+  }
+  .date-range-bar .range-slider-wrap input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--fg);
+    border: 2px solid var(--bg-surface);
+    cursor: pointer;
+    pointer-events: auto;
+    position: relative;
+    z-index: 3;
+  }
+  .date-range-bar .range-slider-wrap input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--fg);
+    border: 2px solid var(--bg-surface);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .date-range-bar .range-track {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 4px;
+    transform: translateY(-50%);
+    background: rgba(255,255,255,0.08);
+    border-radius: 2px;
+    z-index: 0;
+  }
+  .date-range-bar .range-fill {
+    position: absolute;
+    top: 50%;
+    height: 4px;
+    transform: translateY(-50%);
+    background: rgba(255,255,255,0.25);
+    border-radius: 2px;
+    z-index: 1;
+  }
+  .date-range-bar .range-controls {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 1.5rem;
-    flex-wrap: wrap;
-  }
-  .date-range-bar label {
-    font-size: 0.78rem;
-    color: var(--fg-muted);
-  }
-  .date-range-bar select {
-    background: var(--bg-surface);
-    color: var(--fg);
-    border: 1px solid rgba(255,255,255,0.1);
-    border-radius: 3px;
-    padding: 0.3rem 0.5rem;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-  }
-  .date-range-bar .range-info {
-    font-size: 0.72rem;
-    color: var(--fg-muted);
-    margin-left: auto;
+    gap: 0.5rem;
+    margin-top: 0.2rem;
   }
   .date-range-bar button {
     background: transparent;
@@ -1172,96 +1228,137 @@ function trendAnnotation(data, metricKey) {
 // Faceted group view
 // =========================================================================
 
-function groupFacets(data, metricKey, color) {
+function groupFacets(data, metricKey, color, opts) {
   const groups = data.groups;
   if (!groups || groups.length === 0) return null;
+
+  const altMetric = opts && opts.altMetric;
+  let activeMetric = metricKey;
 
   // Take top 5 groups by file count
   const top5 = groups.slice(0, 5);
 
-  const grid = document.createElement("div");
-  grid.className = "facet-grid";
+  const wrapper = document.createElement("div");
 
-  for (const g of top5) {
-    const months = g.months
-      .filter((m) => (m)[metricKey] != null)
-      .map((m) => ({ ...m, date: parseMonth(m.month) }));
-    if (months.length < 3) continue;
+  const header = document.createElement("div");
+  header.style.cssText = "display:flex;align-items:center;gap:0.8rem;margin-top:1rem;margin-bottom:0.3rem";
+  const heading = document.createElement("span");
+  heading.style.cssText = "font-size:0.75rem;color:var(--fg-muted)";
+  heading.textContent = "By group (top 5)";
+  header.appendChild(heading);
 
-    const item = document.createElement("div");
-    item.className = "facet-item";
-
-    const title = document.createElement("h4");
-    title.textContent = `${g.group} (${g.file_count} files)`;
-    title.title = g.group;
-    item.appendChild(title);
-
-    const xs = months.map((_, i) => i);
-    const ys = months.map((d) => d[metricKey]);
-    const fit = olsFit(xs, ys);
-
-    const trendMarks = [];
-    if (fit) {
-      trendMarks.push(
-        Plot.line(
-          [
-            { date: months[0].date, y: fit.intercept },
-            { date: months[months.length - 1].date, y: fit.intercept + fit.slope * (months.length - 1) },
-          ],
-          {
-            x: "date",
-            y: "y",
-            stroke: "var(--fg-muted)",
-            strokeWidth: 1,
-            strokeDasharray: "4,3",
-            strokeOpacity: 0.5,
-          }
-        )
-      );
-    }
-
-    const plot = Plot.plot({
-      ...darkTheme(),
-      width: 220,
-      height: 100,
-      marginLeft: 35,
-      x: { type: "time", label: null, ticks: 3 },
-      y: { label: null, grid: true, ticks: 3, tickFormat: "~s" },
-      marks: [
-        Plot.lineY(months, {
-          x: "date",
-          y: metricKey,
-          stroke: color || "var(--accent-1)",
-          strokeWidth: 1.5,
-          curve: "monotone-x",
-        }),
-        ...trendMarks,
-      ],
+  let toggle;
+  if (altMetric) {
+    toggle = document.createElement("button");
+    toggle.style.cssText = "font-size:0.68rem;padding:0.2rem 0.6rem;border:1px solid rgba(255,255,255,0.12);border-radius:3px;background:none;color:var(--fg-muted);cursor:pointer";
+    toggle.textContent = altMetric.label || altMetric.key;
+    toggle.title = `Switch to ${altMetric.label || altMetric.key}`;
+    toggle.addEventListener("click", () => {
+      if (activeMetric === metricKey) {
+        activeMetric = altMetric.key;
+        toggle.textContent = opts.label || metricKey.replace("complexity_", "");
+        toggle.title = `Switch to ${opts.label || metricKey}`;
+      } else {
+        activeMetric = metricKey;
+        toggle.textContent = altMetric.label || altMetric.key;
+        toggle.title = `Switch to ${altMetric.label || altMetric.key}`;
+      }
+      renderGrid();
     });
-
-    item.appendChild(plot);
-
-    // Show slope
-    if (fit && g.trends && g.trends[metricKey]) {
-      const t = g.trends[metricKey];
-      const slopeEl = document.createElement("div");
-      slopeEl.style.cssText = "font-size:0.65rem;color:var(--fg-muted);font-family:var(--font-mono);margin-top:0.2rem";
-      const cls = t.slope > 0 ? "slope-up" : t.slope < 0 ? "slope-down" : "slope-flat";
-      slopeEl.innerHTML = `<span class="${cls}">${fmt.slope(t.slope)}</span>`;
-      item.appendChild(slopeEl);
-    }
-
-    grid.appendChild(item);
+    header.appendChild(toggle);
   }
 
-  if (grid.children.length === 0) return null;
+  wrapper.appendChild(header);
 
-  const wrapper = document.createElement("div");
-  const heading = document.createElement("div");
-  heading.style.cssText = "font-size:0.75rem;color:var(--fg-muted);margin-top:1rem;margin-bottom:0.3rem";
-  heading.textContent = "By group (top 5)";
-  wrapper.appendChild(heading);
-  wrapper.appendChild(grid);
+  const gridContainer = document.createElement("div");
+  wrapper.appendChild(gridContainer);
+
+  function renderGrid() {
+    gridContainer.innerHTML = "";
+    const grid = document.createElement("div");
+    grid.className = "facet-grid";
+
+    for (const g of top5) {
+      const months = g.months
+        .filter((m) => (m)[activeMetric] != null)
+        .map((m) => ({ ...m, date: parseMonth(m.month) }));
+      if (months.length < 3) continue;
+
+      const item = document.createElement("div");
+      item.className = "facet-item";
+
+      const title = document.createElement("h4");
+      title.textContent = `${g.group} (${g.file_count} files)`;
+      title.title = g.group;
+      item.appendChild(title);
+
+      const xs = months.map((_, i) => i);
+      const ys = months.map((d) => d[activeMetric]);
+      const fit = olsFit(xs, ys);
+
+      const trendMarks = [];
+      if (fit) {
+        trendMarks.push(
+          Plot.line(
+            [
+              { date: months[0].date, y: fit.intercept },
+              { date: months[months.length - 1].date, y: fit.intercept + fit.slope * (months.length - 1) },
+            ],
+            {
+              x: "date",
+              y: "y",
+              stroke: "var(--fg-muted)",
+              strokeWidth: 1,
+              strokeDasharray: "4,3",
+              strokeOpacity: 0.5,
+            }
+          )
+        );
+      }
+
+      const activeColor = (activeMetric !== metricKey && altMetric.color) ? altMetric.color : (color || "var(--accent-1)");
+
+      const plot = Plot.plot({
+        ...darkTheme(),
+        width: 220,
+        height: 100,
+        marginLeft: 35,
+        x: { type: "time", label: null, ticks: 3 },
+        y: { label: null, grid: true, ticks: 3, tickFormat: "~s" },
+        marks: [
+          Plot.lineY(months, {
+            x: "date",
+            y: activeMetric,
+            stroke: activeColor,
+            strokeWidth: 1.5,
+            curve: "monotone-x",
+          }),
+          ...trendMarks,
+        ],
+      });
+
+      item.appendChild(plot);
+
+      // Show slope
+      if (fit && g.trends && g.trends[activeMetric]) {
+        const t = g.trends[activeMetric];
+        const slopeEl = document.createElement("div");
+        slopeEl.style.cssText = "font-size:0.65rem;color:var(--fg-muted);font-family:var(--font-mono);margin-top:0.2rem";
+        const cls = t.slope > 0 ? "slope-up" : t.slope < 0 ? "slope-down" : "slope-flat";
+        slopeEl.innerHTML = `<span class="${cls}">${fmt.slope(t.slope)}</span>`;
+        item.appendChild(slopeEl);
+      }
+
+      grid.appendChild(item);
+    }
+
+    if (grid.children.length > 0) {
+      gridContainer.appendChild(grid);
+    }
+  }
+
+  renderGrid();
+  if (gridContainer.children.length === 0) return null;
   return wrapper;
 }
 
@@ -1461,8 +1558,9 @@ function timeSeriesChart(data, opts) {
     }
 
     // Faceted group view
-    if (opts.primaryMetric) {
-      const facets = groupFacets(data, opts.primaryMetric, opts.primaryColor || "var(--accent-1)");
+    const fm = opts.facetMetric || opts.primaryMetric;
+    if (fm) {
+      const facets = groupFacets(data, fm, opts.primaryColor || "var(--accent-1)", opts.facetOpts);
       if (facets) chartDiv.appendChild(facets);
     }
   }
@@ -1578,6 +1676,11 @@ function chartComplexity(data) {
     height: 340,
     primaryMetric: "complexity_median",
     primaryColor: "var(--accent-2)",
+    facetMetric: "complexity_mean",
+    facetOpts: {
+      label: "mean",
+      altMetric: { key: "complexity_median", label: "median", color: "var(--accent-3)" },
+    },
     tipFn: (d) =>
       `${d.month}\nMedian: ${fmt.dec(d.complexity_median)}\nP90: ${fmt.dec(d.complexity_p90)}\nP99: ${fmt.dec(d.complexity_p99)}` +
       (d.ci && d.ci.complexity_median ? `\nMedian CI: [${d.ci.complexity_median.lower}, ${d.ci.complexity_median.upper}]` : ""),
@@ -2572,6 +2675,14 @@ function filterData(fullData, startMonth, endMonth) {
     filtered.persistent_hotspots.sort((a, b) => b.months_in_top_20 - a.months_in_top_20);
   }
 
+  // Filter events to range
+  if (fullData.events) {
+    filtered.events = fullData.events.filter((ev) => {
+      const m = ev.date.slice(0, 7);
+      return m >= startMonth && m <= endMonth;
+    });
+  }
+
   // Filter distributions to range
   if (fullData.distributions) {
     filtered.distributions = {};
@@ -2580,6 +2691,109 @@ function filterData(fullData, startMonth, endMonth) {
         filtered.distributions[month] = bins;
       }
     }
+  }
+
+  // Recompute effect sizes for the filtered range.
+  const fm = filtered.months;
+  if (fullData.effect_sizes) {
+    // First vs last: re-derive from the filtered month endpoints.
+    // We don't have raw per-file data, so approximate Cohen's d from
+    // the monthly complexity_mean values across the range.
+    if (fm.length >= 6) {
+      const windowSize = Math.min(6, Math.floor(fm.length / 2));
+      const firstWindow = fm.slice(0, windowSize).map((m) => m.complexity_mean);
+      const lastWindow = fm.slice(-windowSize).map((m) => m.complexity_mean);
+      const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+      const variance = (arr) => {
+        if (arr.length < 2) return 0;
+        const m = mean(arr);
+        return arr.reduce((s, v) => s + (v - m) ** 2, 0) / (arr.length - 1);
+      };
+      const m1 = mean(firstWindow), m2 = mean(lastWindow);
+      const v1 = variance(firstWindow), v2 = variance(lastWindow);
+      const pooledSd = Math.sqrt(((firstWindow.length - 1) * v1 + (lastWindow.length - 1) * v2) / (firstWindow.length + lastWindow.length - 2));
+      const d = pooledSd > 0 ? (m2 - m1) / pooledSd : 0;
+      filtered.effect_sizes = {
+        first_vs_last: {
+          label: `${fm[0].month} vs ${fm[fm.length - 1].month}`,
+          cohens_d: Math.round(d * 10000) / 10000,
+          n_before: firstWindow.length,
+          n_after: lastWindow.length,
+        },
+        per_event: [],
+      };
+    } else {
+      filtered.effect_sizes = {
+        first_vs_last: { label: "", cohens_d: 0, n_before: 0, n_after: 0 },
+        per_event: [],
+      };
+    }
+
+    // Per-event: recompute for events within the filtered range.
+    if (filtered.events && filtered.events.length > 0 && fm.length >= 3) {
+      const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
+      const variance = (arr) => {
+        if (arr.length < 2) return 0;
+        const m = mean(arr);
+        return arr.reduce((s, v) => s + (v - m) ** 2, 0) / (arr.length - 1);
+      };
+      for (const ev of filtered.events) {
+        const eventMonth = ev.date.slice(0, 7);
+        const idx = fm.findIndex((m) => m.month >= eventMonth);
+        if (idx < 0) continue;
+        const wSize = Math.min(6, Math.max(idx, fm.length - idx));
+        const beforeSlice = fm.slice(Math.max(0, idx - wSize), idx).map((m) => m.complexity_mean);
+        const afterSlice = fm.slice(idx, Math.min(fm.length, idx + wSize)).map((m) => m.complexity_mean);
+        if (beforeSlice.length < 2 || afterSlice.length < 2) continue;
+        const m1 = mean(beforeSlice), m2 = mean(afterSlice);
+        const v1 = variance(beforeSlice), v2 = variance(afterSlice);
+        const pooledSd = Math.sqrt(((beforeSlice.length - 1) * v1 + (afterSlice.length - 1) * v2) / (beforeSlice.length + afterSlice.length - 2));
+        const d = pooledSd > 0 ? (m2 - m1) / pooledSd : 0;
+        filtered.effect_sizes.per_event.push({
+          label: ev.label,
+          cohens_d: Math.round(d * 10000) / 10000,
+          n_before: beforeSlice.length,
+          n_after: afterSlice.length,
+        });
+      }
+    }
+  }
+
+  // Recompute segment trends for the filtered range.
+  if (filtered.events && filtered.events.length > 0 && fm.length >= 3) {
+    const segMetrics = ["complexity_median", "complexity_p90", "complexity_p99", "complexity_mean",
+      "any_per_kloc", "avg_imports_per_file", "avg_imported_by_per_file", "total_loc", "file_count"];
+    const segTrends = {};
+    for (const metric of segMetrics) segTrends[metric] = [];
+
+    // Build boundaries: [start, event1, event2, ..., end]
+    const boundaries = [0];
+    for (const ev of filtered.events) {
+      const eventMonth = ev.date.slice(0, 7);
+      const idx = fm.findIndex((m) => m.month >= eventMonth);
+      if (idx > 0 && idx < fm.length && boundaries[boundaries.length - 1] !== idx) {
+        boundaries.push(idx);
+      }
+    }
+    boundaries.push(fm.length);
+
+    for (let i = 0; i < boundaries.length - 1; i++) {
+      const slice = fm.slice(boundaries[i], boundaries[i + 1]);
+      if (slice.length < 2) continue;
+      const xs = slice.map((_, j) => j);
+      for (const metric of segMetrics) {
+        const ys = slice.map((m) => m[metric]);
+        const fit = olsFit(xs, ys);
+        if (fit) {
+          segTrends[metric].push({
+            start_month: slice[0].month,
+            end_month: slice[slice.length - 1].month,
+            slope: Math.round(fit.slope * 10000) / 10000,
+          });
+        }
+      }
+    }
+    filtered.segment_trends = segTrends;
   }
 
   // Filter groups to range
@@ -2634,43 +2848,70 @@ async function render() {
   let startMonth = allMonths[0];
   let endMonth = allMonths[allMonths.length - 1];
 
-  // Build date range bar
+  // Build date range bar with dual-handle slider
   const rangeBar = document.createElement("div");
   rangeBar.className = "date-range-bar";
 
-  const startLabel = document.createElement("label");
-  startLabel.textContent = "From";
-  const startSelect = document.createElement("select");
-  for (const m of allMonths) {
-    const opt = document.createElement("option");
-    opt.value = m; opt.textContent = m;
-    startSelect.appendChild(opt);
-  }
-  startSelect.value = startMonth;
-
-  const endLabel = document.createElement("label");
-  endLabel.textContent = "to";
-  const endSelect = document.createElement("select");
-  for (const m of allMonths) {
-    const opt = document.createElement("option");
-    opt.value = m; opt.textContent = m;
-    endSelect.appendChild(opt);
-  }
-  endSelect.value = endMonth;
-
-  const resetBtn = document.createElement("button");
-  resetBtn.textContent = "Reset";
-
+  const labels = document.createElement("div");
+  labels.className = "range-labels";
+  const startLabel = document.createElement("span");
+  startLabel.className = "range-start-label";
+  const endLabelEl = document.createElement("span");
+  endLabelEl.className = "range-end-label";
   const rangeInfo = document.createElement("span");
   rangeInfo.className = "range-info";
+  labels.appendChild(startLabel);
+  labels.appendChild(rangeInfo);
+  labels.appendChild(endLabelEl);
+  rangeBar.appendChild(labels);
 
-  rangeBar.appendChild(startLabel);
-  rangeBar.appendChild(startSelect);
-  rangeBar.appendChild(endLabel);
-  rangeBar.appendChild(endSelect);
-  rangeBar.appendChild(resetBtn);
-  rangeBar.appendChild(rangeInfo);
+  const sliderWrap = document.createElement("div");
+  sliderWrap.className = "range-slider-wrap";
+  const track = document.createElement("div");
+  track.className = "range-track";
+  const fill = document.createElement("div");
+  fill.className = "range-fill";
+  sliderWrap.appendChild(track);
+  sliderWrap.appendChild(fill);
+
+  const minSlider = document.createElement("input");
+  minSlider.type = "range";
+  minSlider.min = 0;
+  minSlider.max = allMonths.length - 1;
+  minSlider.value = 0;
+
+  const maxSlider = document.createElement("input");
+  maxSlider.type = "range";
+  maxSlider.min = 0;
+  maxSlider.max = allMonths.length - 1;
+  maxSlider.value = allMonths.length - 1;
+
+  sliderWrap.appendChild(minSlider);
+  sliderWrap.appendChild(maxSlider);
+  rangeBar.appendChild(sliderWrap);
+
+  const controls = document.createElement("div");
+  controls.className = "range-controls";
+  const resetBtn = document.createElement("button");
+  resetBtn.textContent = "Reset";
+  controls.appendChild(resetBtn);
+  rangeBar.appendChild(controls);
+
   appEl.appendChild(rangeBar);
+
+  function updateSliderUI() {
+    const lo = parseInt(minSlider.value);
+    const hi = parseInt(maxSlider.value);
+    startMonth = allMonths[lo];
+    endMonth = allMonths[hi];
+    startLabel.textContent = startMonth;
+    endLabelEl.textContent = endMonth;
+    const pctLo = (lo / (allMonths.length - 1)) * 100;
+    const pctHi = (hi / (allMonths.length - 1)) * 100;
+    fill.style.left = pctLo + "%";
+    fill.style.right = (100 - pctHi) + "%";
+  }
+  updateSliderUI();
 
   // Chart container — everything below the range bar gets re-rendered
   const chartArea = document.createElement("div");
@@ -2879,23 +3120,26 @@ async function render() {
     if (appendix) appendix.style.display = "block";
   }
 
-  startSelect.addEventListener("change", () => {
-    startMonth = startSelect.value;
-    if (startMonth > endMonth) { endMonth = startMonth; endSelect.value = endMonth; }
+  minSlider.addEventListener("input", () => {
+    if (parseInt(minSlider.value) > parseInt(maxSlider.value)) {
+      minSlider.value = maxSlider.value;
+    }
+    updateSliderUI();
     renderDashboard();
   });
 
-  endSelect.addEventListener("change", () => {
-    endMonth = endSelect.value;
-    if (endMonth < startMonth) { startMonth = endMonth; startSelect.value = startMonth; }
+  maxSlider.addEventListener("input", () => {
+    if (parseInt(maxSlider.value) < parseInt(minSlider.value)) {
+      maxSlider.value = minSlider.value;
+    }
+    updateSliderUI();
     renderDashboard();
   });
 
   resetBtn.addEventListener("click", () => {
-    startMonth = allMonths[0];
-    endMonth = allMonths[allMonths.length - 1];
-    startSelect.value = startMonth;
-    endSelect.value = endMonth;
+    minSlider.value = 0;
+    maxSlider.value = allMonths.length - 1;
+    updateSliderUI();
     renderDashboard();
   });
 
