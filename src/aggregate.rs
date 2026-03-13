@@ -26,6 +26,17 @@ const TREND_METRICS: &[&str] = &[
     "test_coverage_breadth",
     "assertion_density",
     "mock_density",
+    "loc_median",
+    "loc_p90",
+    "orphan_count",
+    "unsafe_type_ops_per_kloc",
+    "comment_density",
+    "fn_loc_median",
+    "fn_loc_p90",
+    "fn_loc_avg",
+    "distinct_external_deps",
+    "stale_complex_count",
+    "median_file_age_months",
 ];
 
 const CI_METRICS: &[&str] = &[
@@ -57,6 +68,7 @@ const LEADERBOARD_TOP_N: usize = 10;
 const PERSISTENT_HOTSPOT_MIN_MONTHS: usize = 3;
 const EFFECT_SIZE_WINDOW: usize = 6;
 const HISTOGRAM_BIN_WIDTH: f64 = 5.0;
+const FILE_SIZE_BIN_WIDTH: f64 = 50.0;
 const BOOTSTRAP_RESAMPLES: usize = 1000;
 
 // ── Public entry point ──────────────────────────────────────────────
@@ -91,6 +103,9 @@ pub fn aggregate_all(
         prev_paths = Some(snap.files.iter().map(|f| f.file.clone()).collect());
         months.push(month_agg);
     }
+
+    // 1b. Code age (needs cumulative churn state across months).
+    compute_code_age(&mut months, snapshots, churn);
 
     // 2. Bootstrap CIs per month.
     compute_bootstrap_cis(&mut months, snapshots);
@@ -305,6 +320,99 @@ fn aggregate_month(
         })
         .collect();
 
+    // ── Code health metrics ────────────────────────────────────────
+    let mut locs: Vec<f64> = files.iter().map(|f| f.loc as f64).collect();
+    locs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let loc_median = round2(median(&locs));
+    let loc_p90 = round2(percentile(&locs, 90.0));
+
+    // Orphans: files with empty imported_by, excluding barrel files.
+    let orphans: Vec<&FileMetrics> = files
+        .iter()
+        .filter(|f| {
+            f.imported_by.is_empty() && {
+                let name = Path::new(&f.file)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                !matches!(name, "index.ts" | "index.tsx")
+            }
+        })
+        .collect();
+    let orphan_count = orphans.len();
+    let mut top_orphans: Vec<OrphanEntry> = orphans
+        .iter()
+        .map(|f| OrphanEntry {
+            file: f.file.clone(),
+            loc: f.loc,
+            max_cognitive_complexity: f.max_cognitive_complexity,
+        })
+        .collect();
+    top_orphans.sort_by(|a, b| b.loc.cmp(&a.loc));
+    top_orphans.truncate(20);
+
+    // Coupling: fan-in × fan-out scatter.
+    let mut top_coupled: Vec<CouplingEntry> = files
+        .iter()
+        .map(|f| CouplingEntry {
+            file: f.file.clone(),
+            fan_in: f.imported_by.len(),
+            fan_out: f.imports.len(),
+            loc: f.loc,
+        })
+        .collect();
+    top_coupled.sort_by(|a, b| (b.fan_in + b.fan_out).cmp(&(a.fan_in + a.fan_out)));
+    top_coupled.truncate(50);
+
+    // Type safety.
+    let total_unsafe_ops: usize = files
+        .iter()
+        .map(|f| f.ts_ignore_count + f.ts_expect_error_count + f.type_cast_count + f.non_null_assertion_count)
+        .sum();
+    let unsafe_type_ops_per_kloc = if total_loc > 0 {
+        round2((total_unsafe_ops as f64 / total_loc as f64) * 1000.0)
+    } else {
+        0.0
+    };
+
+    // Comment density.
+    let total_comment_lines: usize = files.iter().map(|f| f.comment_lines).sum();
+    let code_lines = total_loc.saturating_sub(total_blank_lines).saturating_sub(total_comment_lines);
+    let comment_density = if code_lines > 0 {
+        round4(total_comment_lines as f64 / code_lines as f64)
+    } else {
+        0.0
+    };
+
+    // Function size stats.
+    let mut all_fn_locs: Vec<f64> = files
+        .iter()
+        .flat_map(|f| f.function_locs.iter().map(|&l| l as f64))
+        .collect();
+    all_fn_locs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let fn_loc_avg = round2(mean(&all_fn_locs));
+    let fn_loc_median = round2(median(&all_fn_locs));
+    let fn_loc_p90 = round2(percentile(&all_fn_locs, 90.0));
+
+    // Dependency surface: count distinct external (bare specifier) imports.
+    let mut external_deps: HashSet<String> = HashSet::new();
+    let mut external_dep_count: usize = 0;
+    for file in files {
+        for imp in &file.imports {
+            if !imp.starts_with('.') && !imp.starts_with('/') {
+                // Normalize to package name: @scope/pkg or first segment.
+                let pkg = if imp.starts_with('@') {
+                    imp.splitn(3, '/').take(2).collect::<Vec<_>>().join("/")
+                } else {
+                    imp.split('/').next().unwrap_or(imp).to_string()
+                };
+                external_deps.insert(pkg);
+                external_dep_count += 1;
+            }
+        }
+    }
+    let distinct_external_deps = external_deps.len();
+
     // ── Test metrics ──────────────────────────────────────────────
     let (test_file_count, test_loc, test_count, test_to_code_ratio,
          test_coverage_breadth, assertion_density, avg_test_size, mock_density) =
@@ -375,6 +483,24 @@ fn aggregate_month(
         change_volume,
         top_hotspots,
         hotspot_summary,
+        loc_median,
+        loc_p90,
+        orphan_count,
+        top_orphans,
+        top_coupled,
+        unsafe_type_ops_per_kloc,
+        comment_density,
+        total_comment_lines,
+        fn_loc_avg,
+        fn_loc_median,
+        fn_loc_p90,
+        distinct_external_deps,
+        external_dep_count,
+        // Code age: computed in post-pass by compute_code_age().
+        stale_files: Vec::new(),
+        stale_complex_count: 0,
+        median_file_age_months: 0.0,
+        p90_file_age_months: 0.0,
         top_complex_files,
         leaderboard_newcomers: Vec::new(),
         leaderboard_departures: Vec::new(),
@@ -389,6 +515,110 @@ fn aggregate_month(
         avg_test_size,
         mock_density,
     }
+}
+
+// ── Code age ────────────────────────────────────────────────────────
+
+const STALE_THRESHOLD_MONTHS: usize = 6;
+const STALE_TOP_N: usize = 20;
+
+/// Compute per-file code age for each month using cumulative churn data.
+fn compute_code_age(
+    months: &mut [MonthAggregate],
+    snapshots: &[Snapshot],
+    churn: Option<&ChurnReport>,
+) {
+    let churn = match churn {
+        Some(c) => c,
+        None => return, // No churn data — leave defaults.
+    };
+
+    let snap_map: HashMap<&str, &Snapshot> = snapshots
+        .iter()
+        .filter(|s| s.error.is_none())
+        .map(|s| (s.month.as_str(), s))
+        .collect();
+
+    // Build cumulative last-touched: for each month, track the most recent
+    // month each file was touched (had commits).
+    let mut last_touched: HashMap<String, String> = HashMap::new();
+
+    // Process churn intervals in month order.
+    let mut sorted_intervals: Vec<&ChurnInterval> = churn.intervals.iter().collect();
+    sorted_intervals.sort_by(|a, b| a.month.cmp(&b.month));
+
+    // Pre-populate last_touched from churn intervals that predate our first month.
+    let first_month = match months.first() {
+        Some(m) => m.month.clone(),
+        None => return,
+    };
+
+    for interval in &sorted_intervals {
+        // Update last_touched for all intervals (including ones before our snapshots).
+        for fc in &interval.files {
+            if fc.commits > 0 {
+                last_touched.insert(fc.file.clone(), interval.month.clone());
+            }
+        }
+
+        if interval.month.as_str() < first_month.as_str() {
+            continue;
+        }
+
+        let month_agg = match months.iter_mut().find(|m| m.month == interval.month) {
+            Some(m) => m,
+            None => continue,
+        };
+        let snap = match snap_map.get(interval.month.as_str()) {
+            Some(s) => s,
+            None => continue,
+        };
+
+        // For each file in the snapshot, compute months since last touched.
+        let mut ages: Vec<f64> = Vec::with_capacity(snap.files.len());
+        let mut stale_entries: Vec<StaleFileEntry> = Vec::new();
+        let complexity_median = month_agg.complexity_median;
+
+        for file in &snap.files {
+            let age = if let Some(touched_month) = last_touched.get(&file.file) {
+                let dist = month_distance(&interval.month, touched_month);
+                dist.unsigned_abs() as usize
+            } else {
+                // Never seen in churn — use full history length as worst case.
+                let dist = month_distance(&interval.month, &sorted_intervals[0].month);
+                dist.unsigned_abs() as usize
+            };
+            ages.push(age as f64);
+
+            let risk = age as f64 * file.max_cognitive_complexity as f64;
+            stale_entries.push(StaleFileEntry {
+                file: file.file.clone(),
+                months_since_touched: age,
+                max_cognitive_complexity: file.max_cognitive_complexity,
+                loc: file.loc,
+                risk_score: round2(risk),
+            });
+        }
+
+        ages.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        month_agg.median_file_age_months = round2(median(&ages));
+        month_agg.p90_file_age_months = round2(percentile(&ages, 90.0));
+
+        month_agg.stale_complex_count = stale_entries
+            .iter()
+            .filter(|e| {
+                e.months_since_touched >= STALE_THRESHOLD_MONTHS
+                    && e.max_cognitive_complexity as f64 > complexity_median
+            })
+            .count();
+
+        stale_entries.sort_by(|a, b| b.risk_score.partial_cmp(&a.risk_score).unwrap());
+        stale_entries.truncate(STALE_TOP_N);
+        month_agg.stale_files = stale_entries;
+    }
+
+    // Handle months with no churn interval but with snapshot data.
+    // These already have default values (0), which is correct.
 }
 
 // ── Bootstrap CIs ───────────────────────────────────────────────────
@@ -490,6 +720,13 @@ fn compute_distributions(
         .map(|f| f.max_cognitive_complexity as f64)
         .fold(0.0_f64, f64::max);
 
+    // Global max LOC for file-size bin range.
+    let global_max_loc: f64 = snapshots
+        .iter()
+        .flat_map(|s| s.files.iter())
+        .map(|f| f.loc as f64)
+        .fold(0.0_f64, f64::max);
+
     let mut distributions = HashMap::new();
     for month_str in &selected {
         if let Some(snap) = snap_map.get(month_str.as_str()) {
@@ -501,6 +738,11 @@ fn compute_distributions(
                 .collect();
             let histogram = build_histogram(&complexities, HISTOGRAM_BIN_WIDTH, global_max);
             distributions.insert(month_str.clone(), histogram);
+
+            // File-size distributions (bin width 50 LOC).
+            let locs: Vec<f64> = snap.files.iter().map(|f| f.loc as f64).collect();
+            let loc_histogram = build_histogram(&locs, FILE_SIZE_BIN_WIDTH, global_max_loc);
+            distributions.insert(format!("file_size_{month_str}"), loc_histogram);
         }
     }
     distributions
@@ -1116,6 +1358,17 @@ fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
         "test_coverage_breadth" => m.test_coverage_breadth.unwrap_or(0.0),
         "assertion_density" => m.assertion_density.unwrap_or(0.0),
         "mock_density" => m.mock_density.unwrap_or(0.0),
+        "loc_median" => m.loc_median,
+        "loc_p90" => m.loc_p90,
+        "orphan_count" => m.orphan_count as f64,
+        "unsafe_type_ops_per_kloc" => m.unsafe_type_ops_per_kloc,
+        "comment_density" => m.comment_density,
+        "fn_loc_median" => m.fn_loc_median,
+        "fn_loc_p90" => m.fn_loc_p90,
+        "fn_loc_avg" => m.fn_loc_avg,
+        "distinct_external_deps" => m.distinct_external_deps as f64,
+        "stale_complex_count" => m.stale_complex_count as f64,
+        "median_file_age_months" => m.median_file_age_months,
         _ => 0.0,
     }
 }
@@ -1206,6 +1459,12 @@ mod tests {
             any_count,
             imports: vec!["./other".to_string()],
             imported_by: Vec::new(),
+            comment_lines: 0,
+            ts_ignore_count: 0,
+            ts_expect_error_count: 0,
+            type_cast_count: 0,
+            non_null_assertion_count: 0,
+            function_locs: if complexity > 0 { vec![10] } else { vec![] },
         }
     }
 
@@ -1482,5 +1741,209 @@ mod tests {
         let m = &result.months[0];
         assert!(m.test_file_count.is_none());
         assert!(m.test_to_code_ratio.is_none());
+    }
+
+    #[test]
+    fn loc_median_and_p90() {
+        let snap = make_snapshot("2024-01", vec![
+            make_file("a.ts", 50, 1, 0),
+            make_file("b.ts", 100, 1, 0),
+            make_file("c.ts", 200, 1, 0),
+            make_file("d.ts", 400, 1, 0),
+        ]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let m = &result.months[0];
+        // median of [50, 100, 200, 400] = 150
+        assert!((m.loc_median - 150.0).abs() < 0.01, "expected 150, got {}", m.loc_median);
+        assert!(m.loc_p90 > 200.0);
+    }
+
+    #[test]
+    fn orphan_count_excludes_index() {
+        let mut index = make_file("src/index.ts", 100, 1, 0);
+        index.imported_by = Vec::new(); // no importers
+        let snap = make_snapshot("2024-01", vec![index]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        assert_eq!(result.months[0].orphan_count, 0);
+    }
+
+    #[test]
+    fn orphan_count_includes_unreferenced() {
+        let orphan = make_file("src/lonely.ts", 100, 1, 0);
+        // imported_by is already empty from make_file
+        let mut referenced = make_file("src/used.ts", 100, 1, 0);
+        referenced.imported_by = vec!["src/lonely.ts".to_string()];
+        let snap = make_snapshot("2024-01", vec![orphan, referenced]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        assert_eq!(result.months[0].orphan_count, 1);
+        assert_eq!(result.months[0].top_orphans[0].file, "src/lonely.ts");
+    }
+
+    #[test]
+    fn unsafe_ops_per_kloc() {
+        let mut f = make_file("a.ts", 1000, 1, 0);
+        f.ts_ignore_count = 2;
+        f.type_cast_count = 3;
+        f.non_null_assertion_count = 5;
+        let snap = make_snapshot("2024-01", vec![f]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        // 10 ops / 1000 LOC * 1000 = 10.0
+        assert!((result.months[0].unsafe_type_ops_per_kloc - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn comment_density_computed() {
+        let mut f = make_file("a.ts", 100, 1, 0);
+        f.blank_lines = 10;
+        f.comment_lines = 20;
+        let snap = make_snapshot("2024-01", vec![f]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        // code_lines = 100 - 10 - 20 = 70
+        // density = 20 / 70 ≈ 0.2857
+        let density = result.months[0].comment_density;
+        assert!((density - 0.2857).abs() < 0.001, "expected ~0.2857, got {density}");
+    }
+
+    #[test]
+    fn coupling_entries_computed() {
+        let mut a = make_file("a.ts", 100, 1, 0);
+        a.imports = vec!["./b".into(), "./c".into()];
+        a.imported_by = vec!["d.ts".into()];
+        let snap = make_snapshot("2024-01", vec![a]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let coupled = &result.months[0].top_coupled;
+        assert_eq!(coupled.len(), 1);
+        assert_eq!(coupled[0].fan_out, 2);
+        assert_eq!(coupled[0].fan_in, 1);
+    }
+
+    // ── Function size tests ─────────────────────────────────────────
+
+    #[test]
+    fn fn_loc_stats_computed() {
+        let mut a = make_file("a.ts", 200, 5, 0);
+        a.function_locs = vec![10, 30, 50];
+        let mut b = make_file("b.ts", 100, 3, 0);
+        b.function_locs = vec![20, 40];
+        let snap = make_snapshot("2024-01", vec![a, b]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let m = &result.months[0];
+        // sorted: [10, 20, 30, 40, 50], median=30, avg=30, p90≈46
+        assert!((m.fn_loc_median - 30.0).abs() < 0.01, "median: {}", m.fn_loc_median);
+        assert!((m.fn_loc_avg - 30.0).abs() < 0.01, "avg: {}", m.fn_loc_avg);
+        assert!(m.fn_loc_p90 > 40.0, "p90: {}", m.fn_loc_p90);
+    }
+
+    #[test]
+    fn fn_loc_no_functions() {
+        let mut a = make_file("a.ts", 100, 0, 0);
+        a.function_locs = vec![];
+        let snap = make_snapshot("2024-01", vec![a]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let m = &result.months[0];
+        assert_eq!(m.fn_loc_median, 0.0);
+        assert_eq!(m.fn_loc_avg, 0.0);
+    }
+
+    // ── Dependency surface tests ────────────────────────────────────
+
+    #[test]
+    fn external_deps_counted() {
+        let mut a = make_file("a.ts", 100, 1, 0);
+        a.imports = vec![
+            "./foo".into(),
+            "react".into(),
+            "lodash".into(),
+            "@types/react".into(),
+            "../bar".into(),
+        ];
+        let snap = make_snapshot("2024-01", vec![a]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let m = &result.months[0];
+        // react, lodash, @types/react = 3 distinct external deps
+        assert_eq!(m.distinct_external_deps, 3);
+        // 3 total external import usages
+        assert_eq!(m.external_dep_count, 3);
+    }
+
+    #[test]
+    fn scoped_packages_normalized() {
+        let mut a = make_file("a.ts", 100, 1, 0);
+        a.imports = vec![
+            "@scope/pkg".into(),
+            "@scope/pkg/deep".into(),
+        ];
+        let snap = make_snapshot("2024-01", vec![a]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        // Both normalize to @scope/pkg → 1 distinct.
+        assert_eq!(result.months[0].distinct_external_deps, 1);
+        assert_eq!(result.months[0].external_dep_count, 2);
+    }
+
+    #[test]
+    fn no_external_deps() {
+        let mut a = make_file("a.ts", 100, 1, 0);
+        a.imports = vec!["./foo".into(), "../bar".into()];
+        let snap = make_snapshot("2024-01", vec![a]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        assert_eq!(result.months[0].distinct_external_deps, 0);
+    }
+
+    // ── Code age tests ──────────────────────────────────────────────
+
+    #[test]
+    fn code_age_computed_from_churn() {
+        let snaps = vec![
+            make_snapshot("2024-01", vec![
+                make_file("a.ts", 100, 10, 0),
+                make_file("b.ts", 100, 2, 0),
+            ]),
+            make_snapshot("2024-03", vec![
+                make_file("a.ts", 100, 10, 0),
+                make_file("b.ts", 100, 2, 0),
+            ]),
+        ];
+        let churn = ChurnReport {
+            generated_at: String::new(),
+            repo: String::new(),
+            branch: "main".to_string(),
+            intervals: vec![
+                ChurnInterval {
+                    month: "2024-01".to_string(),
+                    start_commit: None,
+                    end_commit: None,
+                    total_commits: 2,
+                    files: vec![
+                        FileChurn { file: "a.ts".into(), commits: 1, lines_added: 5, lines_removed: 2, distinct_authors: 1 },
+                        FileChurn { file: "b.ts".into(), commits: 1, lines_added: 3, lines_removed: 1, distinct_authors: 1 },
+                    ],
+                },
+                // Only a.ts touched in month 3
+                ChurnInterval {
+                    month: "2024-03".to_string(),
+                    start_commit: None,
+                    end_commit: None,
+                    total_commits: 1,
+                    files: vec![
+                        FileChurn { file: "a.ts".into(), commits: 1, lines_added: 10, lines_removed: 5, distinct_authors: 1 },
+                    ],
+                },
+            ],
+        };
+        let result = aggregate_all(&snaps, Some(&churn), &[], 1).unwrap();
+        let m1 = &result.months[1]; // 2024-03
+        // a.ts was touched in 2024-03 → age 0
+        // b.ts was last touched in 2024-01 → age 2
+        assert!(m1.median_file_age_months >= 0.0);
+        // b.ts is stale (2 months) but threshold is 6, so stale_complex_count should be 0
+        assert_eq!(m1.stale_complex_count, 0);
+    }
+
+    #[test]
+    fn code_age_without_churn_is_zero() {
+        let snap = make_snapshot("2024-01", vec![make_file("a.ts", 100, 5, 0)]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        assert_eq!(result.months[0].median_file_age_months, 0.0);
+        assert!(result.months[0].stale_files.is_empty());
     }
 }

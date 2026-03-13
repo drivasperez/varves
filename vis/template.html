@@ -1684,6 +1684,11 @@ function renderStats(data) {
     ${effectNote ? `<div class="stat-card"><div class="label">Complexity shift</div><div class="value" style="font-size:1rem">${effectNote}</div><div class="delta">first vs last snapshot</div></div>` : ""}
     ${last.test_to_code_ratio != null ? `<div class="stat-card"><div class="label">Test ratio</div><div class="value">${fmt.dec(last.test_to_code_ratio)}</div><div class="delta">test LOC / code LOC</div></div>` : ""}
     ${last.test_coverage_breadth != null ? `<div class="stat-card"><div class="label">Test coverage</div><div class="value">${(last.test_coverage_breadth * 100).toFixed(0)}%</div><div class="delta">files with tests</div></div>` : ""}
+    ${last.orphan_count != null ? `<div class="stat-card"><div class="label">Orphans</div><div class="value">${fmt.num(last.orphan_count)}</div><div class="delta">unreferenced files</div></div>` : ""}
+    ${last.comment_density != null ? `<div class="stat-card"><div class="label">Comment density</div><div class="value">${fmt.dec(last.comment_density)}</div><div class="delta">comments / code lines</div></div>` : ""}
+    ${last.unsafe_type_ops_per_kloc != null ? `<div class="stat-card"><div class="label">Unsafe ops / kLOC</div><div class="value">${fmt.dec(last.unsafe_type_ops_per_kloc)}</div><div class="delta">casts, !., @ts-ignore</div></div>` : ""}
+    ${last.fn_loc_median != null ? `<div class="stat-card"><div class="label">Fn size (median)</div><div class="value">${fmt.num(last.fn_loc_median)}</div><div class="delta">lines per function</div></div>` : ""}
+    ${last.distinct_external_deps != null && last.distinct_external_deps > 0 ? `<div class="stat-card"><div class="label">External deps</div><div class="value">${fmt.num(last.distinct_external_deps)}</div><div class="delta">npm packages</div></div>` : ""}
   `;
   return html;
 }
@@ -1715,7 +1720,7 @@ function chartGrowth(data) {
         y: (d) => d.file_count * (months[months.length - 1].total_loc / (months[months.length - 1].file_count || 1)),
         stroke: "var(--accent-3)",
         strokeWidth: 1.5,
-        strokeDasharray: "6,3",
+        dasharray: "6,3",
         curve: "monotone-x",
       }),
     ],
@@ -1844,7 +1849,7 @@ function chartChurn(data) {
 // =========================================================================
 
 function chartDistributions(data) {
-  const distKeys = Object.keys(data.distributions || {}).sort();
+  const distKeys = Object.keys(data.distributions || {}).filter(k => !k.startsWith("file_size_")).sort();
   if (distKeys.length === 0) return document.createTextNode("No distribution data available");
 
   const grid = document.createElement("div");
@@ -1975,7 +1980,7 @@ function chartChangeVolume(data) {
       Plot.lineY(months, { x: "date", y: "total_lines_added", stroke: "var(--accent-2)", strokeWidth: 1.5, curve: "monotone-x" }),
       Plot.areaY(months, { x: "date", y: (d) => -(d.total_lines_removed || 0), fill: "var(--accent-5)", fillOpacity: 0.25, curve: "monotone-x" }),
       Plot.lineY(months, { x: "date", y: (d) => -(d.total_lines_removed || 0), stroke: "var(--accent-5)", strokeWidth: 1.5, curve: "monotone-x" }),
-      Plot.lineY(months, { x: "date", y: (d) => (d.total_commits || 0) * commitScale, stroke: "var(--accent-6)", strokeWidth: 2, strokeDasharray: "6,3", curve: "monotone-x" }),
+      Plot.lineY(months, { x: "date", y: (d) => (d.total_commits || 0) * commitScale, stroke: "var(--accent-6)", strokeWidth: 2, dasharray: "6,3", curve: "monotone-x" }),
       Plot.ruleY([0], { stroke: "var(--fg-muted)", strokeOpacity: 0.3 }),
       ...eventMarks(data.events),
       Plot.tip(months, Plot.pointerX({ x: "date", title: (d) =>
@@ -3198,7 +3203,7 @@ async function render() {
             x: { type: "time", label: null },
             y: { label: "Lines of code", tickFormat: "s" },
             marks: [
-              ...eventMarks(data, months),
+              ...eventMarks(data.events),
               Plot.areaY(months, { x: "date", y: "total_loc", fill: "var(--accent-1)", fillOpacity: 0.1, curve: "monotone-x" }),
               Plot.lineY(months, { x: "date", y: "total_loc", stroke: "var(--accent-1)", strokeWidth: 2, curve: "monotone-x" }),
               Plot.areaY(months, { x: "date", y: "test_loc", fill: "var(--accent-2)", fillOpacity: 0.1, curve: "monotone-x" }),
@@ -3253,7 +3258,346 @@ async function render() {
       ));
     }
 
-    // ── Chapter 7: Did that change actually help? ────────────────────
+    // ── Chapter 7: How healthy is the code? ────────────────────────
+
+    if (last.loc_median != null || last.orphan_count != null || last.comment_density != null) {
+      chartArea.appendChild(chapter(
+        "How healthy is the code?",
+        "File size trends, dead code indicators, module coupling, type safety practices, and comment density."
+      ));
+
+      // File size growth (median + P90)
+      chartArea.appendChild(section(
+        "File size growth",
+        "Median and P90 lines of code per file over time. Rising P90 suggests a few files are growing outsized.",
+        timeSeriesChart(data, {
+          metricKeys: [
+            { key: "loc_median", color: "var(--accent-1)", label: "Median LOC" },
+            { key: "loc_p90", color: "var(--accent-3)", label: "P90 LOC", dasharray: "6,3" },
+          ],
+          yLabel: "Lines of code",
+          height: 280,
+          primaryMetric: "loc_median",
+          primaryColor: "var(--accent-1)",
+          tipFn: (d) => `${d.month}\nMedian: ${fmt.num(d.loc_median)} LOC\nP90: ${fmt.num(d.loc_p90)} LOC`,
+          legendHTML: `<span><span style="color:var(--accent-1)">&#9644;</span> Median LOC</span><span><span style="color:var(--accent-3)">&#9644;</span> P90 LOC (dashed)</span>`,
+        })
+      ));
+
+      // File size distribution
+      chartArea.appendChild(section(
+        "File size distribution",
+        "Histogram of file sizes (LOC) across selected snapshots.",
+        (() => {
+          const fileSizeKeys = Object.keys(data.distributions || {})
+            .filter(k => k.startsWith("file_size_"))
+            .sort();
+          if (fileSizeKeys.length === 0) return document.createTextNode("No file-size distribution data.");
+
+          const grid = document.createElement("div");
+          grid.className = "dist-grid";
+
+          let xCap = 200;
+          for (const key of fileSizeKeys) {
+            const bins = data.distributions[key];
+            const total = bins.reduce((s, b) => s + b.count, 0);
+            if (total === 0) continue;
+            let cumulative = 0;
+            for (const bin of bins) {
+              cumulative += bin.count;
+              if (cumulative >= total * 0.99) { xCap = Math.max(xCap, bin.bin_end); break; }
+            }
+          }
+
+          for (const key of fileSizeKeys) {
+            const month = key.replace("file_size_", "");
+            const bins = data.distributions[key];
+            const visibleBins = bins.filter(b => b.bin_start < xCap);
+            const localMax = Math.max(...visibleBins.map(b => b.count), 1);
+            const total = bins.reduce((s, b) => s + b.count, 0);
+
+            const item = document.createElement("div");
+            item.className = "dist-item";
+            const title = document.createElement("h3");
+            title.textContent = `${month} (${total.toLocaleString()} files)`;
+            item.appendChild(title);
+
+            if (total === 0) {
+              const note = document.createElement("div");
+              note.style.cssText = "color:var(--fg-muted);font-size:0.78rem;padding:1rem 0";
+              note.textContent = "No files in this snapshot";
+              item.appendChild(note);
+            } else {
+              item.appendChild(Plot.plot({
+                ...darkTheme(),
+                width: 260,
+                height: 140,
+                x: { label: "LOC", domain: [0, xCap] },
+                y: { label: "Files", domain: [0, localMax], grid: true },
+                marks: [
+                  Plot.rectY(visibleBins, {
+                    x1: "bin_start", x2: "bin_end", y: "count",
+                    fill: "var(--accent-1)", fillOpacity: 0.7,
+                    title: (d) => `${d.bin_start}\u2013${d.bin_end}: ${d.count} files`,
+                  }),
+                ],
+              }));
+            }
+            grid.appendChild(item);
+          }
+          return grid;
+        })()
+      ));
+
+      // Orphan modules
+      if (last.orphan_count != null) {
+        chartArea.appendChild(section(
+          "Orphan modules",
+          "Files not imported by anything (excluding barrel index files). Potential dead code or entry points missing from the import graph.",
+          (() => {
+            const wrapper = document.createElement("div");
+
+            // Time series
+            wrapper.appendChild(timeSeriesChart(data, {
+              metricKeys: [
+                { key: "orphan_count", color: "var(--accent-4)", label: "Orphan count" },
+              ],
+              yLabel: "Files",
+              height: 260,
+              primaryMetric: "orphan_count",
+              primaryColor: "var(--accent-4)",
+              tipFn: (d) => `${d.month}\n${fmt.num(d.orphan_count)} orphans`,
+              legendHTML: `<span><span style="color:var(--accent-4)">&#9644;</span> Orphan count</span>`,
+            }));
+
+            // Orphan table
+            const orphans = last.top_orphans;
+            if (orphans && orphans.length > 0) {
+              const table = document.createElement("table");
+              table.className = "data-table";
+              table.innerHTML = `<thead><tr><th>File</th><th>LOC</th><th>Complexity</th></tr></thead><tbody>${
+                orphans.map(o =>
+                  `<tr><td>${o.file}</td><td>${fmt.num(o.loc)}</td><td>${o.max_cognitive_complexity}</td></tr>`
+                ).join("")
+              }</tbody>`;
+              wrapper.appendChild(table);
+            }
+            return wrapper;
+          })()
+        ));
+      }
+
+      // Coupling scatter (fan-in vs fan-out)
+      if (last.top_coupled && last.top_coupled.length > 0) {
+        chartArea.appendChild(section(
+          "Coupling scatter",
+          "Fan-out (imports) vs fan-in (imported by). Top-right = god module with broad dependencies.",
+          (() => {
+            const monthsWithCoupling = data.months.filter(m => m.top_coupled && m.top_coupled.length > 0);
+            if (monthsWithCoupling.length === 0) return document.createTextNode("No coupling data.");
+
+            const wrapper = document.createElement("div");
+            const selectorDiv = document.createElement("div");
+            selectorDiv.className = "month-selector";
+            const label = document.createElement("label");
+            label.textContent = "Month:";
+            selectorDiv.appendChild(label);
+
+            const select = document.createElement("select");
+            for (const m of monthsWithCoupling) {
+              const opt = document.createElement("option");
+              opt.value = m.month;
+              opt.textContent = m.month;
+              select.appendChild(opt);
+            }
+            select.value = monthsWithCoupling[monthsWithCoupling.length - 1].month;
+            selectorDiv.appendChild(select);
+            wrapper.appendChild(selectorDiv);
+
+            const chartDiv = document.createElement("div");
+            wrapper.appendChild(chartDiv);
+
+            function renderCoupling(month) {
+              const monthData = data.months.find(d => d.month === month);
+              if (!monthData || !monthData.top_coupled) return;
+              const files = monthData.top_coupled;
+              const maxLoc = Math.max(...files.map(f => f.loc), 1);
+              const w = chartWidth();
+              const plot = Plot.plot({
+                ...darkTheme(),
+                width: w,
+                height: 400,
+                x: { label: "Fan-out (imports)", grid: true },
+                y: { label: "Fan-in (imported by)", grid: true },
+                marks: [
+                  Plot.dot(files, {
+                    x: "fan_out",
+                    y: "fan_in",
+                    r: (d) => Math.sqrt(d.loc / maxLoc) * 25 + 3,
+                    fill: "var(--accent-2)", fillOpacity: 0.5,
+                    stroke: "var(--accent-2)", strokeOpacity: 0.8,
+                    title: (d) => `${d.file}\nFan-out: ${d.fan_out}\nFan-in: ${d.fan_in}\nLOC: ${d.loc}`,
+                  }),
+                  Plot.text(
+                    files.slice(0, 5),
+                    { x: "fan_out", y: "fan_in", text: d => d.file.split("/").pop(), dy: -12, fill: "var(--fg)", fontSize: 10 }
+                  ),
+                ],
+              });
+              chartDiv.innerHTML = "";
+              chartDiv.appendChild(plot);
+              const legend = document.createElement("div");
+              legend.style.cssText = "margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+              legend.textContent = "Dot size = LOC. Top-right = high fan-in + high fan-out (god module).";
+              chartDiv.appendChild(legend);
+            }
+
+            renderCoupling(select.value);
+            select.addEventListener("change", () => renderCoupling(select.value));
+            return wrapper;
+          })()
+        ));
+      }
+
+      // Type safety
+      if (last.unsafe_type_ops_per_kloc != null) {
+        chartArea.appendChild(section(
+          "Type safety",
+          "Unsafe type operations per 1,000 lines: as-casts, non-null assertions (!.), @ts-ignore, and @ts-expect-error. Lower is better.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "unsafe_type_ops_per_kloc", color: "var(--accent-3)", label: "Unsafe ops / kLOC" },
+              { key: "any_per_kloc", color: "var(--accent-4)", label: "any / kLOC", dasharray: "6,3" },
+            ],
+            yLabel: "Per 1,000 LOC",
+            height: 280,
+            primaryMetric: "unsafe_type_ops_per_kloc",
+            primaryColor: "var(--accent-3)",
+            tipFn: (d) => `${d.month}\nUnsafe ops: ${fmt.dec(d.unsafe_type_ops_per_kloc)} / kLOC\nany: ${fmt.dec(d.any_per_kloc)} / kLOC`,
+            legendHTML: `<span><span style="color:var(--accent-3)">&#9644;</span> Unsafe ops / kLOC</span><span><span style="color:var(--accent-4)">&#9644;</span> any / kLOC (dashed)</span>`,
+          })
+        ));
+      }
+
+      // Comment density
+      if (last.comment_density != null) {
+        chartArea.appendChild(section(
+          "Comment density",
+          "Ratio of comment lines to code lines (excluding blanks and comments). Tracks whether documentation keeps pace with code.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "comment_density", color: "var(--accent-2)", label: "Comment density" },
+            ],
+            yLabel: "Comment / code ratio",
+            height: 280,
+            primaryMetric: "comment_density",
+            primaryColor: "var(--accent-2)",
+            tipFn: (d) => `${d.month}\nDensity: ${fmt.dec(d.comment_density)}\n${fmt.num(d.total_comment_lines)} comment lines`,
+            legendHTML: `<span><span style="color:var(--accent-2)">&#9644;</span> Comment density</span>`,
+          })
+        ));
+      }
+
+      // Function size trend
+      if (last.fn_loc_median != null) {
+        chartArea.appendChild(section(
+          "Function size trend",
+          "Median, average, and P90 function length in lines. Long functions are harder to understand and more likely to contain bugs.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "fn_loc_median", color: "var(--accent-2)", label: "Median" },
+              { key: "fn_loc_avg", color: "var(--accent-3)", label: "Average", dasharray: "4,4" },
+              { key: "fn_loc_p90", color: "var(--accent-4)", label: "P90", dasharray: "6,3" },
+            ],
+            yLabel: "Lines",
+            height: 280,
+            primaryMetric: "fn_loc_median",
+            primaryColor: "var(--accent-2)",
+            tipFn: (d) => `${d.month}\nMedian: ${fmt.num(d.fn_loc_median)} LOC\nAvg: ${fmt.num(d.fn_loc_avg)} LOC\nP90: ${fmt.num(d.fn_loc_p90)} LOC`,
+            legendHTML: `<span><span style="color:var(--accent-2)">&#9644;</span> Median</span><span><span style="color:var(--accent-3)">- -</span> Average</span><span><span style="color:var(--accent-4)">&#8212;</span> P90</span>`,
+          })
+        ));
+      }
+
+      // External dependency surface
+      if (last.distinct_external_deps != null && last.distinct_external_deps > 0) {
+        chartArea.appendChild(section(
+          "External dependency surface",
+          "Count of distinct external npm packages imported. A growing dependency count increases supply chain risk and build complexity.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "distinct_external_deps", color: "var(--accent-4)", label: "Distinct packages" },
+            ],
+            yLabel: "Packages",
+            height: 280,
+            primaryMetric: "distinct_external_deps",
+            primaryColor: "var(--accent-4)",
+            tipFn: (d) => `${d.month}\n${fmt.num(d.distinct_external_deps)} packages (${fmt.num(d.external_dep_count)} total usages)`,
+            legendHTML: `<span><span style="color:var(--accent-4)">&#9644;</span> Distinct external packages</span>`,
+          })
+        ));
+      }
+
+      // Code age
+      if (last.stale_files && last.stale_files.length > 0) {
+        chartArea.appendChild(section(
+          "Code age",
+          "Median file age in months (time since last commit). Stale complex files are a risk: untouched code with high complexity.",
+          (() => {
+            const wrapper = document.createElement("div");
+
+            wrapper.appendChild(timeSeriesChart(data, {
+              metricKeys: [
+                { key: "median_file_age_months", color: "var(--accent-2)", label: "Median age" },
+                { key: "stale_complex_count", color: "var(--accent-3)", label: "Stale+complex files", dasharray: "6,3" },
+              ],
+              yLabel: "Months / count",
+              height: 280,
+              primaryMetric: "median_file_age_months",
+              primaryColor: "var(--accent-2)",
+              tipFn: (d) => `${d.month}\nMedian age: ${fmt.dec(d.median_file_age_months)} mo\nP90 age: ${fmt.dec(d.p90_file_age_months)} mo\nStale+complex: ${fmt.num(d.stale_complex_count)}`,
+              legendHTML: `<span><span style="color:var(--accent-2)">&#9644;</span> Median file age (months)</span><span><span style="color:var(--accent-3)">&#8212;</span> Stale + complex count</span>`,
+            }));
+
+            // Stale files scatter
+            const stale = last.stale_files.filter(f => f.months_since_touched > 0);
+            if (stale.length > 0) {
+              const maxLoc = Math.max(...stale.map(f => f.loc), 1);
+              const w = chartWidth();
+              const plot = Plot.plot({
+                ...darkTheme(),
+                width: w,
+                height: 350,
+                x: { label: "Months since last commit", grid: true },
+                y: { label: "Max cognitive complexity", grid: true },
+                marks: [
+                  Plot.dot(stale, {
+                    x: "months_since_touched",
+                    y: "max_cognitive_complexity",
+                    r: (d) => Math.sqrt(d.loc / maxLoc) * 20 + 3,
+                    fill: "var(--accent-3)", fillOpacity: 0.5,
+                    stroke: "var(--accent-3)", strokeOpacity: 0.8,
+                    title: (d) => `${d.file}\nAge: ${d.months_since_touched} mo\nComplexity: ${d.max_cognitive_complexity}\nLOC: ${d.loc}\nRisk: ${d.risk_score}`,
+                  }),
+                  Plot.text(
+                    stale.slice(0, 5),
+                    { x: "months_since_touched", y: "max_cognitive_complexity", text: d => d.file.split("/").pop(), dy: -12, fill: "var(--fg)", fontSize: 10 }
+                  ),
+                ],
+              });
+              wrapper.appendChild(plot);
+              const legend = document.createElement("div");
+              legend.style.cssText = "margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+              legend.textContent = "Dot size = LOC. Top-right = old and complex (highest risk). Top 20 by risk score (age \u00d7 complexity).";
+              wrapper.appendChild(legend);
+            }
+            return wrapper;
+          })()
+        ));
+      }
+    }
+
+    // ── Chapter 8: Did that change actually help? ────────────────────
 
     const hasEvents = data.events && data.events.length > 0;
     const hasEffectSizes = data.effect_sizes && (
@@ -3408,7 +3752,7 @@ async function render() {
       }
     }
 
-    // ── Chapter 8: Is the big picture hiding something? ──────────────
+    // ── Chapter 9: Is the big picture hiding something? ──────────────
 
     const hasGroups = data.groups && data.groups.length > 0;
     const hasWarnings = data.simpsons_paradox_warnings && data.simpsons_paradox_warnings.length > 0;

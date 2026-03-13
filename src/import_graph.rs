@@ -129,6 +129,12 @@ mod tests {
             any_count: 0,
             imports: imports.into_iter().map(String::from).collect(),
             imported_by: Vec::new(),
+            comment_lines: 0,
+            ts_ignore_count: 0,
+            ts_expect_error_count: 0,
+            type_cast_count: 0,
+            non_null_assertion_count: 0,
+            function_locs: Vec::new(),
         }
     }
 

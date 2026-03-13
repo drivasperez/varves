@@ -24,6 +24,19 @@ pub struct FileMetrics {
     pub imports: Vec<String>,
     /// Files that import this file (populated in the import-graph pass).
     pub imported_by: Vec<String>,
+
+    /// Number of lines occupied by comments.
+    pub comment_lines: usize,
+    /// Count of `@ts-ignore` directives.
+    pub ts_ignore_count: usize,
+    /// Count of `@ts-expect-error` directives.
+    pub ts_expect_error_count: usize,
+    /// Count of `as T` type assertion expressions.
+    pub type_cast_count: usize,
+    /// Count of non-null assertion (`!.`) expressions.
+    pub non_null_assertion_count: usize,
+    /// LOC of each function in the file (one entry per function).
+    pub function_locs: Vec<usize>,
 }
 
 /// Top-level project metrics output.
@@ -54,6 +67,13 @@ pub struct RawFileMetrics {
     pub avg_cognitive_complexity: f64,
     pub any_count: usize,
     pub imports: Vec<String>,
+    pub comment_lines: usize,
+    pub ts_ignore_count: usize,
+    pub ts_expect_error_count: usize,
+    pub type_cast_count: usize,
+    pub non_null_assertion_count: usize,
+    /// LOC of each function in the file (one entry per function).
+    pub function_locs: Vec<usize>,
 }
 
 /// Churn metrics for a single file within one monthly interval.
@@ -196,6 +216,32 @@ pub struct MonthAggregate {
     pub ci: HashMap<String, Option<ConfidenceInterval>>,
 
     // ── Test metrics (all Option for backwards compatibility) ────────
+    // ── Code health metrics ────────────────────────────────────────────
+    pub loc_median: f64,
+    pub loc_p90: f64,
+    pub orphan_count: usize,
+    pub top_orphans: Vec<OrphanEntry>,
+    pub top_coupled: Vec<CouplingEntry>,
+    pub unsafe_type_ops_per_kloc: f64,
+    pub comment_density: f64,
+    pub total_comment_lines: usize,
+
+    // ── Function size metrics ───────────────────────────────────────
+    pub fn_loc_avg: f64,
+    pub fn_loc_median: f64,
+    pub fn_loc_p90: f64,
+
+    // ── Dependency surface ──────────────────────────────────────────
+    pub distinct_external_deps: usize,
+    pub external_dep_count: usize,
+
+    // ── Code age metrics (only present when churn data available) ───
+    pub stale_files: Vec<StaleFileEntry>,
+    pub stale_complex_count: usize,
+    pub median_file_age_months: f64,
+    pub p90_file_age_months: f64,
+
+    // ── Test metrics (all Option for backwards compatibility) ────────
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_file_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -240,6 +286,31 @@ pub struct HotspotSummary {
     pub mean_hotspot_score: f64,
     pub median_hotspot_score: f64,
     pub p90_hotspot_score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrphanEntry {
+    pub file: String,
+    pub loc: usize,
+    pub max_cognitive_complexity: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CouplingEntry {
+    pub file: String,
+    pub fan_in: usize,
+    pub fan_out: usize,
+    pub loc: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StaleFileEntry {
+    pub file: String,
+    pub months_since_touched: usize,
+    pub max_cognitive_complexity: u32,
+    pub loc: usize,
+    /// months_since_touched * max_cognitive_complexity
+    pub risk_score: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -350,6 +421,12 @@ impl RawFileMetrics {
             any_count: self.any_count,
             imports: self.imports,
             imported_by: Vec::new(),
+            comment_lines: self.comment_lines,
+            ts_ignore_count: self.ts_ignore_count,
+            ts_expect_error_count: self.ts_expect_error_count,
+            type_cast_count: self.type_cast_count,
+            non_null_assertion_count: self.non_null_assertion_count,
+            function_locs: self.function_locs,
         }
     }
 }

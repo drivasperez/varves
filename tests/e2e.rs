@@ -370,7 +370,51 @@ fn every_file_has_all_metric_fields() {
         assert!(file["any_count"].is_number(), "missing any_count");
         assert!(file["imports"].is_array(), "missing imports");
         assert!(file["imported_by"].is_array(), "missing imported_by");
+        assert!(file["comment_lines"].is_number(), "missing comment_lines");
+        assert!(file["ts_ignore_count"].is_number(), "missing ts_ignore_count");
+        assert!(file["ts_expect_error_count"].is_number(), "missing ts_expect_error_count");
+        assert!(file["type_cast_count"].is_number(), "missing type_cast_count");
+        assert!(file["non_null_assertion_count"].is_number(), "missing non_null_assertion_count");
     }
+}
+
+// --- Type safety fields ---
+
+#[test]
+fn type_safety_fields_present() {
+    let json = run_json();
+    let tu = get_file(&json, "type_unsafe.ts");
+    assert_eq!(tu["ts_ignore_count"].as_u64().unwrap(), 1);
+    assert_eq!(tu["ts_expect_error_count"].as_u64().unwrap(), 1);
+    // `(1 as any) as string` = 2 casts
+    assert_eq!(tu["type_cast_count"].as_u64().unwrap(), 2);
+    // `document.getElementById("app")!.textContent` = 1 non-null assertion
+    assert_eq!(tu["non_null_assertion_count"].as_u64().unwrap(), 1);
+}
+
+// --- Comment lines ---
+
+#[test]
+fn comment_lines_field_present() {
+    let json = run_json();
+    let cm = get_file(&json, "commented.ts");
+    // 1 line comment + 1 single-line block + 4 lines multi-line block = 6
+    let comment_lines = cm["comment_lines"].as_u64().unwrap();
+    assert_eq!(comment_lines, 6, "expected 6 comment lines, got {comment_lines}");
+}
+
+// --- Orphan detection ---
+
+#[test]
+fn orphan_detection() {
+    let json = run_json();
+    let files = json["files"].as_array().unwrap();
+    // At least one file should have empty imported_by (an orphan candidate)
+    let has_orphan = files.iter().any(|f| {
+        let imported_by = f["imported_by"].as_array().unwrap();
+        imported_by.is_empty()
+    });
+    assert!(has_orphan, "expected at least one file with empty imported_by");
 }
 
 // --- Test file metrics ---
@@ -455,4 +499,44 @@ fn test_files_not_in_source_files() {
     for tf in &test_files {
         assert!(!source_files.contains(tf), "test file {tf} should not appear in source files");
     }
+}
+
+// --- Function size metrics ---
+
+#[test]
+fn function_locs_present() {
+    let json = run_json();
+    let math = get_file(&json, "utils/math.ts");
+    let locs = math["function_locs"].as_array()
+        .expect("function_locs should be an array");
+    assert!(!locs.is_empty(), "math.ts has functions, so function_locs should be non-empty");
+}
+
+#[test]
+fn function_locs_empty_for_no_functions() {
+    let json = run_json();
+    let blank = get_file(&json, "blank_lines.ts");
+    let locs = blank["function_locs"].as_array()
+        .expect("function_locs should be an array");
+    // blank_lines.ts has no functions
+    assert!(locs.is_empty(), "blank_lines.ts has no functions");
+}
+
+// --- External dependencies ---
+
+#[test]
+fn external_imports_detected() {
+    let json = run_json();
+    let ext = get_file(&json, "with_externals.ts");
+    let imports: Vec<&str> = ext["imports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    // Should have both relative and external imports
+    assert!(imports.contains(&"react"));
+    assert!(imports.contains(&"lodash"));
+    assert!(imports.contains(&"path"));
+    assert!(imports.contains(&"./utils/greet"));
 }
