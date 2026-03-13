@@ -49,6 +49,8 @@ pub fn resolve_import_graph(files: &mut [FileMetrics], known_files: &HashSet<Str
     }
 }
 
+// r[impl import-graph.cycle-detection]
+// r[impl import-graph.cycle-marking]
 /// Detect circular dependencies using Tarjan's SCC algorithm.
 ///
 /// Returns groups of files that form cycles (strongly connected components
@@ -221,6 +223,9 @@ fn normalise_path(path: &Path) -> String {
     joined.to_string_lossy().into_owned()
 }
 
+// r[impl import-graph.depth-computation]
+// r[impl import-graph.depth-cycle-handling]
+// r[impl import-graph.depth-output]
 /// Compute the maximum and mean transitive import chain depth across all files.
 ///
 /// `depth(f) = 0` if f has no resolved imports, otherwise `1 + max(depth(imports))`.
@@ -239,6 +244,7 @@ pub fn compute_import_depths(files: &[FileMetrics]) -> (usize, f64) {
 
     // Build adjacency: file → its resolved imports (edges to targets that exist in file set).
     let n = files.len();
+    let known: HashSet<String> = file_to_idx.keys().map(|&s| s.to_string()).collect();
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (i, file) in files.iter().enumerate() {
         for specifier in &file.imports {
@@ -248,9 +254,6 @@ pub fn compute_import_depths(files: &[FileMetrics]) -> (usize, f64) {
             let importer_dir = Path::new(&file.file)
                 .parent()
                 .unwrap_or(Path::new(""));
-            // Build known_files set to resolve
-            // We just check if the target is in our file_to_idx map via resolve_relative.
-            let known: HashSet<String> = file_to_idx.keys().map(|&s| s.to_string()).collect();
             if let Some(resolved) = resolve_relative(importer_dir, specifier, &known) {
                 if let Some(&target_idx) = file_to_idx.get(resolved.as_str()) {
                     adj[i].push(target_idx);
@@ -422,6 +425,7 @@ mod tests {
         assert_eq!(files[1].imported_by, vec!["src/app.ts"]);
     }
 
+    // r[verify import-graph.cycle-detection]
     #[test]
     fn detect_simple_cycle() {
         let mut files = vec![
@@ -438,6 +442,7 @@ mod tests {
         assert!(files[1].in_cycle);
     }
 
+    // r[verify import-graph.cycle-detection]
     #[test]
     fn no_cycle_in_dag() {
         let mut files = vec![
@@ -455,6 +460,8 @@ mod tests {
         assert!(!files[2].in_cycle);
     }
 
+    // r[verify import-graph.cycle-detection]
+    // r[verify import-graph.cycle-marking]
     #[test]
     fn three_node_cycle() {
         let mut files = vec![
@@ -472,6 +479,7 @@ mod tests {
 
     // ── Import depth tests ───────────────────────────────────────────
 
+    // r[verify import-graph.depth-computation]
     #[test]
     fn depth_no_imports() {
         let files = vec![
@@ -483,6 +491,8 @@ mod tests {
         assert!((avg_d - 0.0).abs() < 1e-10);
     }
 
+    // r[verify import-graph.depth-computation]
+    // r[verify import-graph.depth-output]
     #[test]
     fn depth_linear_chain() {
         // A → B → C: depths are A=2, B=1, C=0 → max=2, mean=1.0
@@ -498,6 +508,7 @@ mod tests {
         assert!((avg_d - 1.0).abs() < 1e-10);
     }
 
+    // r[verify import-graph.depth-cycle-handling]
     #[test]
     fn depth_with_cycle() {
         // A ↔ B: cycle should be handled gracefully without infinite recursion
@@ -512,6 +523,7 @@ mod tests {
         assert!(max_d <= 2);
     }
 
+    // r[verify import-graph.depth-computation]
     #[test]
     fn depth_diamond() {
         // A→{B,C}, B→D, C→D: A=2, B=1, C=1, D=0 → max=2, mean=1.0
@@ -528,6 +540,7 @@ mod tests {
         assert!((avg_d - 1.0).abs() < 1e-10);
     }
 
+    // r[verify import-graph.depth-computation]
     #[test]
     fn depth_empty() {
         let (max_d, avg_d) = compute_import_depths(&[]);
@@ -535,6 +548,7 @@ mod tests {
         assert!((avg_d - 0.0).abs() < 1e-10);
     }
 
+    // r[verify import-graph.cycle-detection]
     #[test]
     fn multiple_independent_cycles() {
         let mut files = vec![

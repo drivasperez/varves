@@ -24,11 +24,19 @@ pub struct SnapshotConfig<'a> {
 ///
 /// Returns the list of snapshots (sorted by month). Cached snapshots are
 /// reused when a matching `{YYYY-MM}-{commit_short}.json` file exists.
+// r[impl snapshot.worktree-management]
+// r[impl snapshot.caching]
+// r[impl snapshot.bounded-parallelism]
+// r[impl snapshot.error-snapshots]
 pub fn run_snapshot_loop(config: &SnapshotConfig<'_>) -> Result<Vec<Snapshot>> {
     run_snapshot_loop_with_progress(config, None)
 }
 
 /// Run the snapshot loop with an optional pre-created progress bar.
+// r[impl snapshot.worktree-management]
+// r[impl snapshot.caching]
+// r[impl snapshot.bounded-parallelism]
+// r[impl snapshot.error-snapshots]
 pub fn run_snapshot_loop_with_progress(
     config: &SnapshotConfig<'_>,
     pb: Option<ProgressBar>,
@@ -175,6 +183,7 @@ fn process_month(
         let content = std::fs::read_to_string(&cache_file)?;
         let mut snap: Snapshot = serde_json::from_str(&content)?;
 
+        // r[impl snapshot.test-backfill]
         // Re-scan test files if the cached snapshot predates test metrics.
         if snap.test_files.is_none() && snap.error.is_none() && !snap.commit.is_empty() {
             pb.set_message(format!("snap  {ym} backfilling tests"));

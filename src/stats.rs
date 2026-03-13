@@ -14,6 +14,7 @@ pub fn round4(n: f64) -> f64 {
 
 // ── Basic statistics ────────────────────────────────────────────────
 
+// r[impl stats.percentile]
 /// Percentile of a **pre-sorted** slice using linear interpolation.
 /// `p` is in 0–100. Returns 0.0 for an empty slice.
 pub fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -29,11 +30,13 @@ pub fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo as f64)
 }
 
+// r[impl stats.median]
 /// Median of a **pre-sorted** slice.
 pub fn median(sorted: &[f64]) -> f64 {
     percentile(sorted, 50.0)
 }
 
+// r[impl stats.mean]
 /// Arithmetic mean. Returns 0.0 for an empty slice.
 pub fn mean(values: &[f64]) -> f64 {
     if values.is_empty() {
@@ -42,6 +45,7 @@ pub fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / values.len() as f64
 }
 
+// r[impl stats.variance]
 /// Sample variance (Bessel-corrected, n−1). Returns 0.0 if fewer than 2 values.
 pub fn variance(values: &[f64]) -> f64 {
     if values.len() < 2 {
@@ -57,6 +61,7 @@ pub fn stddev(values: &[f64]) -> f64 {
     variance(values).sqrt()
 }
 
+// r[impl stats.pearson-skewness]
 /// Pearson's second skewness coefficient: 3(mean − median) / stddev.
 /// Returns 0.0 if stddev is zero or fewer than 2 values.
 pub fn pearson_skewness(values: &[f64], sorted: &[f64]) -> f64 {
@@ -69,6 +74,7 @@ pub fn pearson_skewness(values: &[f64], sorted: &[f64]) -> f64 {
 
 // ── Gini coefficient ────────────────────────────────────────────────
 
+// r[impl stats.gini-coefficient]
 /// Gini coefficient of a **pre-sorted ascending** slice of non-negative values.
 ///
 /// 0.0 = perfectly equal, 1.0 = maximum inequality.
@@ -93,6 +99,7 @@ pub fn gini_coefficient(sorted: &[f64]) -> f64 {
 
 // ── Pareto ratio ────────────────────────────────────────────────────
 
+// r[impl stats.pareto-ratio]
 /// Fraction of items accounting for `threshold` (e.g. 0.8) of the total value.
 ///
 /// Input must be **sorted descending**. Returns 0.0 for empty or all-zero slices.
@@ -125,6 +132,7 @@ pub struct HistogramBin {
     pub count: usize,
 }
 
+// r[impl stats.histogram]
 /// Build a histogram from 0 to `max_val` with the given `bin_width`.
 /// Values ≥ max_val are clamped to the last bin.
 pub fn build_histogram(values: &[f64], bin_width: f64, max_val: f64) -> Vec<HistogramBin> {
@@ -159,6 +167,7 @@ pub struct OlsResult {
     pub slope_se: f64,
 }
 
+// r[impl stats.ols-regression]
 /// Ordinary least squares regression. Returns `None` if n < 3 or x has no variance.
 pub fn ols_regression(xs: &[f64], ys: &[f64]) -> Option<OlsResult> {
     let n = xs.len();
@@ -258,6 +267,7 @@ pub struct TrendLine {
     pub r_squared: f64,
 }
 
+// r[impl stats.trend-fitting]
 /// Fit an OLS trend line with a 95% CI on the slope.
 pub fn fit_trend(xs: &[f64], ys: &[f64]) -> Option<TrendLine> {
     let ols = ols_regression(xs, ys)?;
@@ -301,6 +311,7 @@ pub struct ConfidenceInterval {
     pub upper: f64,
 }
 
+// r[impl stats.bootstrap-ci]
 /// Bootstrap confidence interval (95%, percentile method).
 ///
 /// `stat_fn` receives a **sorted** sample and returns the statistic.
@@ -339,6 +350,7 @@ pub fn bootstrap_ci(
 
 // ── Cohen's d ───────────────────────────────────────────────────────
 
+// r[impl stats.cohens-d]
 /// Pooled Cohen's d effect size: (mean_b − mean_a) / pooled_sd.
 /// Returns 0.0 if either group has fewer than 2 values or pooled SD is zero.
 pub fn cohens_d(a: &[f64], b: &[f64]) -> f64 {
@@ -360,6 +372,7 @@ pub fn cohens_d(a: &[f64], b: &[f64]) -> f64 {
 
 // ── Rolling average ─────────────────────────────────────────────────
 
+// r[impl stats.rolling-average]
 /// Trailing rolling average with the given window size.
 /// `None` entries are skipped; if all values in a window are `None`, the result is `None`.
 pub fn rolling_average(values: &[Option<f64>], window: usize) -> Vec<Option<f64>> {
@@ -411,6 +424,7 @@ fn compute_rss(xs: &[f64], ys: &[f64]) -> f64 {
         .sum()
 }
 
+// r[impl stats.changepoint-bic]
 /// BIC score for a regression model.
 ///
 /// `rss` = residual sum of squares, `n` = sample size, `k` = number of free parameters.
@@ -419,6 +433,7 @@ fn bic_score(rss: f64, n: usize, k: usize) -> f64 {
     n as f64 * (rss / n as f64).ln() + k as f64 * (n as f64).ln()
 }
 
+// r[impl stats.changepoint-detection]
 /// Detect changepoints in a time series using binary segmentation with BIC.
 ///
 /// Finds up to `max_changepoints` locations where the linear slope shifts significantly.
@@ -510,11 +525,13 @@ mod tests {
 
     // ── Percentile ──────────────────────────────────────────────────
 
+    // r[verify stats.percentile]
     #[test]
     fn percentile_empty() {
         assert_eq!(percentile(&[], 50.0), 0.0);
     }
 
+    // r[verify stats.percentile]
     #[test]
     fn percentile_single_element() {
         assert_eq!(percentile(&[7.0], 0.0), 7.0);
@@ -522,6 +539,7 @@ mod tests {
         assert_eq!(percentile(&[7.0], 100.0), 7.0);
     }
 
+    // r[verify stats.percentile]
     #[test]
     fn percentile_interpolation() {
         let data = vec![1.0, 2.0, 3.0, 4.0, 5.0];
@@ -532,6 +550,7 @@ mod tests {
         assert_eq!(percentile(&data, 100.0), 5.0);
     }
 
+    // r[verify stats.percentile]
     #[test]
     fn percentile_interpolates_between_values() {
         let data = vec![10.0, 20.0, 30.0, 40.0];
@@ -539,12 +558,14 @@ mod tests {
         assert_eq!(percentile(&data, 50.0), 25.0);
     }
 
+    // r[verify stats.median]
     #[test]
     fn median_of_odd_count() {
         let data = vec![1.0, 3.0, 5.0];
         assert_eq!(median(&data), 3.0);
     }
 
+    // r[verify stats.median]
     #[test]
     fn median_of_even_count() {
         let data = vec![1.0, 2.0, 3.0, 4.0];
@@ -553,22 +574,26 @@ mod tests {
 
     // ── Mean / variance / stddev ────────────────────────────────────
 
+    // r[verify stats.mean]
     #[test]
     fn mean_empty() {
         assert_eq!(mean(&[]), 0.0);
     }
 
+    // r[verify stats.mean]
     #[test]
     fn mean_basic() {
         assert_eq!(mean(&[2.0, 4.0, 6.0]), 4.0);
     }
 
+    // r[verify stats.variance]
     #[test]
     fn variance_less_than_2() {
         assert_eq!(variance(&[]), 0.0);
         assert_eq!(variance(&[5.0]), 0.0);
     }
 
+    // r[verify stats.variance]
     #[test]
     fn variance_known() {
         // [2, 4, 4, 4, 5, 5, 7, 9] → mean=5, sample var = 4.571428...
@@ -586,6 +611,7 @@ mod tests {
 
     // ── Pearson skewness ─────────────────────────────────────────────
 
+    // r[verify stats.pearson-skewness]
     #[test]
     fn pearson_skewness_symmetric() {
         // Symmetric data → skewness ≈ 0
@@ -595,6 +621,7 @@ mod tests {
         assert!(approx_eq(pearson_skewness(&data, &sorted), 0.0, 1e-10));
     }
 
+    // r[verify stats.pearson-skewness]
     #[test]
     fn pearson_skewness_right_skewed() {
         // Right-skewed: mean > median → positive skewness
@@ -605,12 +632,14 @@ mod tests {
         assert!(pearson_skewness(&data, &sorted) > 0.0);
     }
 
+    // r[verify stats.pearson-skewness]
     #[test]
     fn pearson_skewness_zero_stddev() {
         let data = vec![5.0, 5.0, 5.0];
         assert_eq!(pearson_skewness(&data, &data), 0.0);
     }
 
+    // r[verify stats.pearson-skewness]
     #[test]
     fn pearson_skewness_too_few() {
         assert_eq!(pearson_skewness(&[1.0], &[1.0]), 0.0);
@@ -618,6 +647,7 @@ mod tests {
 
     // ── Histogram ───────────────────────────────────────────────────
 
+    // r[verify stats.histogram]
     #[test]
     fn histogram_basic() {
         let values = vec![0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 10.0];
@@ -633,6 +663,7 @@ mod tests {
         assert_eq!(bins[5].count, 1); // 10.0 clamped to last
     }
 
+    // r[verify stats.histogram]
     #[test]
     fn histogram_empty() {
         let bins = build_histogram(&[], 1.0, 5.0);
@@ -642,11 +673,13 @@ mod tests {
 
     // ── OLS regression ──────────────────────────────────────────────
 
+    // r[verify stats.ols-regression]
     #[test]
     fn ols_too_few_points() {
         assert!(ols_regression(&[1.0, 2.0], &[1.0, 2.0]).is_none());
     }
 
+    // r[verify stats.ols-regression]
     #[test]
     fn ols_perfect_line() {
         // y = 2x + 1
@@ -659,6 +692,7 @@ mod tests {
         assert!(approx_eq(result.slope_se, 0.0, 1e-10));
     }
 
+    // r[verify stats.ols-regression]
     #[test]
     fn ols_noisy_data() {
         let xs = vec![0.0, 1.0, 2.0, 3.0, 4.0];
@@ -670,6 +704,7 @@ mod tests {
         assert!(result.slope_se > 0.0);
     }
 
+    // r[verify stats.ols-regression]
     #[test]
     fn ols_constant_x_returns_none() {
         let xs = vec![3.0, 3.0, 3.0];
@@ -679,6 +714,7 @@ mod tests {
 
     // ── Trend fitting ───────────────────────────────────────────────
 
+    // r[verify stats.trend-fitting]
     #[test]
     fn fit_trend_perfect_line() {
         let xs = vec![0.0, 1.0, 2.0, 3.0, 4.0];
@@ -691,6 +727,7 @@ mod tests {
         assert!(approx_eq(trend.ci_upper, 2.0, 0.001));
     }
 
+    // r[verify stats.trend-fitting]
     #[test]
     fn fit_trend_too_few_points() {
         assert!(fit_trend(&[1.0, 2.0], &[1.0, 2.0]).is_none());
@@ -725,11 +762,13 @@ mod tests {
 
     // ── Bootstrap CI ────────────────────────────────────────────────
 
+    // r[verify stats.bootstrap-ci]
     #[test]
     fn bootstrap_ci_too_few() {
         assert!(bootstrap_ci(&[1.0], median, 1000).is_none());
     }
 
+    // r[verify stats.bootstrap-ci]
     #[test]
     fn bootstrap_ci_deterministic() {
         let data = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
@@ -739,6 +778,7 @@ mod tests {
         assert_eq!(ci1.upper, ci2.upper);
     }
 
+    // r[verify stats.bootstrap-ci]
     #[test]
     fn bootstrap_ci_reasonable_bounds() {
         let data = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
@@ -753,12 +793,14 @@ mod tests {
 
     // ── Cohen's d ───────────────────────────────────────────────────
 
+    // r[verify stats.cohens-d]
     #[test]
     fn cohens_d_too_few() {
         assert_eq!(cohens_d(&[1.0], &[2.0, 3.0]), 0.0);
         assert_eq!(cohens_d(&[1.0, 2.0], &[3.0]), 0.0);
     }
 
+    // r[verify stats.cohens-d]
     #[test]
     fn cohens_d_identical_groups() {
         let a = vec![5.0, 5.0, 5.0];
@@ -766,6 +808,7 @@ mod tests {
         assert_eq!(cohens_d(&a, &b), 0.0);
     }
 
+    // r[verify stats.cohens-d]
     #[test]
     fn cohens_d_known_effect() {
         // Two groups with known mean difference and variance.
@@ -777,6 +820,7 @@ mod tests {
         assert!(approx_eq(d, 3.0, 1e-10));
     }
 
+    // r[verify stats.cohens-d]
     #[test]
     fn cohens_d_sign_convention() {
         // b > a → positive d
@@ -789,6 +833,7 @@ mod tests {
 
     // ── Rolling average ─────────────────────────────────────────────
 
+    // r[verify stats.rolling-average]
     #[test]
     fn rolling_average_basic() {
         let vals = vec![Some(1.0), Some(2.0), Some(3.0), Some(4.0), Some(5.0)];
@@ -805,6 +850,7 @@ mod tests {
         assert_eq!(result[4], Some(4.0));
     }
 
+    // r[verify stats.rolling-average]
     #[test]
     fn rolling_average_skips_none() {
         let vals = vec![Some(1.0), None, Some(3.0), Some(4.0)];
@@ -819,6 +865,7 @@ mod tests {
         assert_eq!(result[3], Some(3.5));
     }
 
+    // r[verify stats.rolling-average]
     #[test]
     fn rolling_average_all_none() {
         let vals = vec![None, None, None];
@@ -828,11 +875,13 @@ mod tests {
 
     // ── Gini coefficient ──────────────────────────────────────────────
 
+    // r[verify stats.gini-coefficient]
     #[test]
     fn gini_all_equal() {
         assert_eq!(gini_coefficient(&[5.0, 5.0, 5.0, 5.0]), 0.0);
     }
 
+    // r[verify stats.gini-coefficient]
     #[test]
     fn gini_maximum_inequality() {
         // All value in last element: G = (n-1)/n
@@ -841,6 +890,7 @@ mod tests {
         assert!(approx_eq(g, 4.0 / 5.0, 1e-10));
     }
 
+    // r[verify stats.gini-coefficient]
     #[test]
     fn gini_known_value() {
         // [1,2,3,4,5] → G = 4/15
@@ -849,16 +899,19 @@ mod tests {
         assert!(approx_eq(g, 4.0 / 15.0, 1e-10));
     }
 
+    // r[verify stats.gini-coefficient]
     #[test]
     fn gini_empty() {
         assert_eq!(gini_coefficient(&[]), 0.0);
     }
 
+    // r[verify stats.gini-coefficient]
     #[test]
     fn gini_single() {
         assert_eq!(gini_coefficient(&[42.0]), 0.0);
     }
 
+    // r[verify stats.gini-coefficient]
     #[test]
     fn gini_all_zero() {
         assert_eq!(gini_coefficient(&[0.0, 0.0, 0.0]), 0.0);
@@ -866,6 +919,7 @@ mod tests {
 
     // ── Pareto ratio ────────────────────────────────────────────────
 
+    // r[verify stats.pareto-ratio]
     #[test]
     fn pareto_concentrated() {
         // [100, 1, 1, 1, 1] → 100 is 96% of total, so 1 file = 0.2
@@ -873,6 +927,7 @@ mod tests {
         assert!(approx_eq(pareto_ratio(&data, 0.8), 0.2, 1e-10));
     }
 
+    // r[verify stats.pareto-ratio]
     #[test]
     fn pareto_all_equal() {
         // 10 equal values → need 8 of 10 to reach 80% → 0.8
@@ -880,16 +935,19 @@ mod tests {
         assert!(approx_eq(pareto_ratio(&data, 0.8), 0.8, 1e-10));
     }
 
+    // r[verify stats.pareto-ratio]
     #[test]
     fn pareto_empty() {
         assert_eq!(pareto_ratio(&[], 0.8), 0.0);
     }
 
+    // r[verify stats.pareto-ratio]
     #[test]
     fn pareto_single() {
         assert!(approx_eq(pareto_ratio(&[42.0], 0.8), 1.0, 1e-10));
     }
 
+    // r[verify stats.pareto-ratio]
     #[test]
     fn pareto_all_zero() {
         assert_eq!(pareto_ratio(&[0.0, 0.0, 0.0], 0.8), 0.0);
@@ -897,6 +955,7 @@ mod tests {
 
     // ── Changepoint detection ────────────────────────────────────────
 
+    // r[verify stats.changepoint-detection]
     #[test]
     fn changepoint_perfect_line_has_none() {
         // y = 2x + 1 — no kink
@@ -906,6 +965,7 @@ mod tests {
         assert!(cps.is_empty());
     }
 
+    // r[verify stats.changepoint-detection]
     #[test]
     fn changepoint_v_shape() {
         // Decreasing then increasing — clear kink at the middle
@@ -929,6 +989,7 @@ mod tests {
         assert!(cp.slope_after > 0.0, "slope_after should be positive");
     }
 
+    // r[verify stats.changepoint-detection]
     #[test]
     fn changepoint_flat_data() {
         let xs: Vec<f64> = (0..15).map(|i| i as f64).collect();
@@ -937,6 +998,7 @@ mod tests {
         assert!(cps.is_empty());
     }
 
+    // r[verify stats.changepoint-detection]
     #[test]
     fn changepoint_too_few_points() {
         let xs = vec![0.0, 1.0, 2.0, 3.0, 4.0];
@@ -946,6 +1008,7 @@ mod tests {
         assert!(cps.is_empty());
     }
 
+    // r[verify stats.changepoint-detection]
     #[test]
     fn changepoint_step_function() {
         // Flat at 0, then flat at 100 — sharp step
@@ -960,6 +1023,7 @@ mod tests {
 
     // ── Rolling average ─────────────────────────────────────────────
 
+    // r[verify stats.rolling-average]
     #[test]
     fn rolling_average_window_1() {
         let vals = vec![Some(10.0), Some(20.0), Some(30.0)];

@@ -96,6 +96,7 @@ pub fn discover_files(root: &Path, extra_excludes: &[String]) -> Result<Vec<Path
 /// excluding generated/vendored artefacts.
 ///
 /// Returns paths relative to `root`.
+// r[impl test-metrics.file-detection]
 pub fn discover_test_files(root: &Path) -> Result<Vec<PathBuf>> {
     let test_set = {
         let mut b = GlobSetBuilder::new();

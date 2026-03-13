@@ -33,6 +33,7 @@ static RE_MOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:jest\.mock|vi\.mock|sinon\.stub)\s*\(").unwrap());
 
 /// Compute test-file metrics for a single file using regex matching.
+// r[impl test-metrics.counting]
 pub fn compute_test_file_metrics(rel_path: &Path, source: &str) -> TestFileMetrics {
     let loc = source.lines().count();
     let blank_lines = source.lines().filter(|l| l.trim().is_empty()).count();
@@ -52,6 +53,7 @@ pub fn compute_test_file_metrics(rel_path: &Path, source: &str) -> TestFileMetri
 /// Compute test coverage breadth: fraction of source files that have a
 /// corresponding test file (matched by stem in the same directory or a
 /// `__tests__` sibling).
+// r[impl test-metrics.coverage-breadth]
 pub fn compute_coverage_breadth(source_files: &[String], test_files: &[TestFileMetrics]) -> f64 {
     if source_files.is_empty() {
         return 0.0;

@@ -18,6 +18,19 @@
 // r[verify output.summary]
 // r[verify errors.malformed-files]
 // r[verify errors.graceful]
+// r[verify metrics.comment-lines]
+// r[verify metrics.ts-ignore-count]
+// r[verify metrics.ts-expect-error-count]
+// r[verify metrics.type-cast-count]
+// r[verify metrics.non-null-assertion-count]
+// r[verify metrics.function-locs]
+// r[verify metrics.export-count]
+// r[verify metrics.in-cycle]
+// r[verify import-graph.cycle-detection]
+// r[verify import-graph.cycle-marking]
+// r[verify test-metrics.counting]
+// r[verify test-metrics.coverage-breadth]
+// r[verify test-metrics.file-detection]
 
 //! End-to-end tests for the codebase-metrics CLI.
 //!

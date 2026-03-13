@@ -96,6 +96,36 @@
   #btn-fullscreen:hover { border-color: var(--fg-muted); color: var(--fg); }
 
   /* ------------------------------------------------------------------ */
+  /* Tab bar                                                              */
+  /* ------------------------------------------------------------------ */
+  .tab-bar {
+    display: flex;
+    gap: 0;
+    margin-bottom: 2.5rem;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .tab-btn {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--fg-muted);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    font-weight: 500;
+    padding: 0.7rem 1.4rem;
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s;
+    letter-spacing: 0.01em;
+  }
+  .tab-btn:hover { color: var(--fg); }
+  .tab-btn.active {
+    color: var(--fg-heading);
+    border-bottom-color: var(--accent-1);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ------------------------------------------------------------------ */
   /* Chapter headings                                                    */
   /* ------------------------------------------------------------------ */
   .chapter-heading {
@@ -892,6 +922,20 @@
   }
   .stats-guide .katex { font-size: 1em; }
   .stats-guide .equation .katex { font-size: 1.15em; }
+  .stats-guide h3 {
+    font-family: var(--font-heading);
+    font-size: 1.0rem;
+    color: var(--fg-heading);
+    font-weight: 600;
+    margin-top: 2rem;
+    margin-bottom: 0.4rem;
+  }
+  .stats-guide .chapter-intro {
+    color: var(--fg-muted);
+    font-size: 0.9rem;
+    font-style: italic;
+    margin-bottom: 1.5rem;
+  }
 
   /* ------------------------------------------------------------------ */
   /* Why varves?                                                          */
@@ -998,10 +1042,16 @@
     <button id="btn-fullscreen" title="Toggle fullscreen">Fullscreen</button>
   </header>
 
-  <div id="loading">Loading data&hellip;</div>
-  <div id="app" style="display:none"></div>
+  <nav class="tab-bar">
+    <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+    <button class="tab-btn" data-tab="primer">Statistics primer</button>
+  </nav>
 
-  <div id="appendix-why" class="why-varves" style="display:none">
+  <div id="tab-dashboard" class="tab-panel active">
+    <div id="loading">Loading data&hellip;</div>
+    <div id="app" style="display:none"></div>
+
+    <div id="appendix-why" class="why-varves" style="display:none">
     <h2>What is a varve?</h2>
     <p>
       A <strong>varve</strong> is a yearly layer of sediment in a lake. You get a light band
@@ -1076,6 +1126,385 @@
       </figure>
     </div>
   </div>
+  </div><!-- /tab-dashboard -->
+
+  <div id="tab-primer" class="tab-panel">
+    <div class="stats-guide">
+
+      <p class="guide-intro">
+        This primer explains the statistical methods used throughout the Varves dashboard.
+        It builds from simple ideas to more advanced ones&mdash;each section uses concepts
+        introduced earlier. If you can read a bar chart, you have enough background to start.
+      </p>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Chapter 1: Summarising a distribution                          -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>1. Summarising a distribution</h2>
+      <p class="chapter-intro">What do we mean when we describe &ldquo;typical&rdquo; file complexity?</p>
+
+      <h3>Mean</h3>
+      <p>
+        The arithmetic average: add up all the values, divide by how many there are.
+        It gives equal weight to every file, so a single 500-line monster pulls the
+        mean up even if every other file is 50 lines.
+      </p>
+      <div class="equation" data-display-expr="\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i"></div>
+
+      <h3>Median and percentiles</h3>
+      <p>
+        Sort all files by the metric. The <strong>median</strong> is the middle
+        value&mdash;half the files are above it, half below. Unlike the mean, adding
+        one extreme file barely moves the median.
+      </p>
+      <p>
+        <strong>Percentiles</strong> generalise this. The P90 is the value below which
+        90% of files fall: only the top 10% are above it. P99 captures the most extreme
+        1%. Together, median, P90, and P99 tell you about the bulk, the tail, and the
+        extreme outliers, without any single file distorting the picture.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The complexity charts show median (solid line),
+        P90 (dashed), and P99 to separate the bulk of your codebase from the long tail.
+      </div>
+
+      <h3>Standard deviation</h3>
+      <p>
+        How spread out the values are around the mean. A small SD means files cluster
+        tightly around the average; a large SD means wide variation. Formally, it&rsquo;s the
+        square root of the average squared distance from the mean (using <span class="katex-inline" data-expr="n - 1"></span>
+        in the denominator for sample correction).
+      </p>
+      <div class="equation" data-display-expr="s = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(x_i - \bar{x})^2}"></div>
+      <p>
+        You won&rsquo;t see SD directly on the dashboard, but it feeds into confidence intervals
+        and effect sizes&mdash;the building blocks for answering &ldquo;is this change real?&rdquo;
+      </p>
+
+      <h3>Skewness</h3>
+      <p>
+        A distribution is <strong>right-skewed</strong> when a long tail stretches to the right:
+        most files are low-complexity, but a few are very complex. This is the normal shape for
+        codebases. Skewness quantifies it: positive means the mean is pulled above the median
+        by the tail.
+      </p>
+      <div class="equation" data-display-expr="\text{skewness} = \frac{3(\bar{x} - \text{median})}{s}"></div>
+      <p>
+        This is Pearson&rsquo;s second skewness coefficient&mdash;a simpler formula than the
+        moment-based definition, and it works well for the file-level distributions we deal with.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Skewness is tracked monthly. Right-skewed complexity
+        is expected; watch for it <em>increasing</em>, which means the tail is growing
+        faster than the bulk.
+      </div>
+
+      <h3>Histograms</h3>
+      <p>
+        A histogram divides the range of values into equal-width bins and counts how many files
+        fall in each bin. The shape tells you what the mean and median hide: is the distribution
+        unimodal (one hump) with a long right tail, or bimodal (two clusters)?
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The &ldquo;Complexity distribution&rdquo; and
+        &ldquo;File size distribution&rdquo; sections show histograms at selected snapshots.
+        Comparing first and last snapshots reveals whether the shape has changed, not just the average.
+      </div>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Chapter 2: Inequality and concentration                        -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>2. Inequality and concentration</h2>
+      <p class="chapter-intro">Is complexity spread evenly, or hoarded in a few files?</p>
+
+      <h3>Gini coefficient</h3>
+      <p>
+        Borrowed from economics, the Gini coefficient measures how unequally a quantity is
+        distributed. 0 means perfectly equal (every file has the same complexity); 1 means
+        maximum inequality (all complexity in a single file).
+      </p>
+      <p>
+        The efficient formula for sorted values <span class="katex-inline" data-expr="x_1 \leq x_2 \leq \cdots \leq x_n"></span>:
+      </p>
+      <div class="equation" data-display-expr="G = \frac{2\sum_{i=1}^{n} i \cdot x_i - (n+1)\sum_{i=1}^{n} x_i}{n \sum_{i=1}^{n} x_i}"></div>
+      <p>
+        Intuitively, it compares the Lorenz curve (cumulative share of complexity vs. cumulative
+        share of files when sorted from smallest to largest) to the 45&deg; line of perfect
+        equality. The Gini is the area between the two curves, scaled to [0, 1].
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Tracked monthly for both complexity and LOC.
+        A rising Gini means complexity is concentrating in fewer files&mdash;a sign that
+        some modules are becoming disproportionately complex while others stay simple.
+      </div>
+
+      <h3>Pareto ratio</h3>
+      <p>
+        What fraction of files account for 80% of some quantity? If 20% of files produce
+        80% of commits, the Pareto ratio is 0.20. Lower values mean more concentration.
+      </p>
+      <p>
+        The algorithm: sort values descending, walk from the top accumulating until you
+        reach 80% of the total, and report what fraction of files you needed.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The &ldquo;Churn concentration&rdquo; chart tracks
+        this monthly for commits. A low value (say 0.15) means a handful of files are
+        seeing nearly all the change activity&mdash;potential bottlenecks for review and risk.
+      </div>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Chapter 3: Trends and regression                               -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>3. Trends and regression</h2>
+      <p class="chapter-intro">Is it getting better or worse?</p>
+
+      <h3>OLS regression (trend lines)</h3>
+      <p>
+        Ordinary Least Squares fits a straight line <span class="katex-inline" data-expr="y = a + bx"></span>
+        through data points by minimising the sum of squared vertical distances between
+        each point and the line. The <strong>slope</strong> <span class="katex-inline" data-expr="b"></span>
+        tells you the rate of change per month.
+      </p>
+      <div class="equation" data-display-expr="b = \frac{\sum (x_i - \bar{x})(y_i - \bar{y})}{\sum (x_i - \bar{x})^2}, \qquad a = \bar{y} - b\bar{x}"></div>
+      <p>
+        A positive slope means the metric is rising; negative means falling. The magnitude
+        tells you how fast: a slope of +0.5 on complexity means, on average, complexity goes
+        up by 0.5 units every month.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle &ldquo;OLS trend line&rdquo; on any time-series
+        chart to see the dashed fitted line and its slope annotation.
+      </div>
+
+      <h3>R-squared</h3>
+      <p>
+        The fraction of variance &ldquo;explained&rdquo; by the trend line.
+        <span class="katex-inline" data-expr="R^2 = 1"></span> means every point falls
+        perfectly on the line; <span class="katex-inline" data-expr="R^2 = 0"></span> means
+        the line explains nothing and the data is pure noise (relative to a linear model).
+      </p>
+      <div class="equation" data-display-expr="R^2 = \frac{SS_{xy}^2}{SS_{xx} \cdot SS_{yy}}"></div>
+      <p>
+        Low R&sup2; with a nonzero slope means &ldquo;the direction is probably real, but the data
+        is noisy.&rdquo; High R&sup2; means the trend is clean and consistent. Always read slope and
+        R&sup2; together.
+      </p>
+
+      <h3>Confidence intervals on the slope</h3>
+      <p>
+        The slope <span class="katex-inline" data-expr="b"></span> is an estimate from a sample
+        of months. A 95% confidence interval gives a range: if we could re-run history many times,
+        95% of the time the true slope would fall in this interval.
+      </p>
+      <div class="equation" data-display-expr="b \pm t_{0.025,\,n-2} \cdot \text{SE}(b)"></div>
+      <p>
+        If the interval includes zero, the trend may not be statistically distinguishable
+        from flat. If the interval is entirely positive (or entirely negative), the direction
+        is fairly certain.
+      </p>
+
+      <h3>Rolling averages</h3>
+      <p>
+        Each month&rsquo;s value is replaced by the average of itself and its recent neighbours
+        (a 3-month trailing window). This smooths out one-off spikes from a single big refactor
+        or a feature push. The trade-off is lag: a sudden real change takes a few months to
+        fully appear in the rolling line.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle &ldquo;3-mo rolling avg&rdquo; on any time-series
+        chart. The thick overlaid line is the smoothed version.
+      </div>
+
+      <h3>Bootstrap confidence intervals</h3>
+      <p>
+        Sometimes we want a confidence interval for something other than a slope&mdash;say
+        the median complexity. There is no tidy formula for &ldquo;standard error of the median.&rdquo;
+        The bootstrap gets around this by brute-force simulation:
+      </p>
+      <p>
+        1. Draw <span class="katex-inline" data-expr="n"></span> files <em>with replacement</em>
+        from the original set (some files get picked twice, some not at all).<br>
+        2. Compute the statistic (e.g. median) on this resample.<br>
+        3. Repeat 1,000 times.<br>
+        4. The 2.5th and 97.5th percentiles of the 1,000 results form the 95% CI.
+      </p>
+      <p>
+        No distributional assumptions required. It works for any statistic.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle &ldquo;95% CI bands&rdquo; to see the
+        shaded uncertainty region. Wide bands mean high volatility; narrow bands mean the
+        statistic is stable. CIs are computed for complexity (median, P90, mean),
+        <code>any</code> density, and import counts.
+      </div>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Chapter 4: Detecting shifts                                    -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>4. Detecting shifts</h2>
+      <p class="chapter-intro">Did something actually change, or is it noise?</p>
+
+      <h3>Changepoint detection</h3>
+      <p>
+        A single trend line assumes the slope is constant over the entire history. But what if
+        complexity was rising for two years, then a rewrite caused it to drop? Fitting one line
+        to both regimes gives a misleading flat slope.
+      </p>
+      <p>
+        <strong>Changepoint detection</strong> finds where the slope shifts. The algorithm
+        uses <em>binary segmentation</em>:
+      </p>
+      <p>
+        1. Fit a single OLS line to the whole series. Compute the residual sum of squares (RSS).<br>
+        2. For every candidate split point, fit two separate lines (one on each side) and sum their RSS.<br>
+        3. Accept the split only if the two-segment model has a lower <em>BIC</em> than the single line.
+      </p>
+      <p>
+        The <strong>Bayesian Information Criterion (BIC)</strong> penalises complexity:
+      </p>
+      <div class="equation" data-display-expr="\text{BIC} = n \ln\!\left(\frac{\text{RSS}}{n}\right) + k \ln(n)"></div>
+      <p>
+        Here <span class="katex-inline" data-expr="k"></span> is the number of parameters
+        (2 for a single line, 5 for two lines plus the split). The
+        <span class="katex-inline" data-expr="k \ln(n)"></span> penalty ensures we only add a breakpoint
+        when the data genuinely demands it&mdash;not just because the line wiggles. After finding
+        the best split, we recurse on each half to find up to 3 changepoints per metric.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle &ldquo;Changepoints&rdquo; to see vertical
+        lines marking trend discontinuities, annotated with the slope before and after the break.
+      </div>
+
+      <h3>Cohen&rsquo;s <em>d</em> (effect size)</h3>
+      <p>
+        With enough data, any difference&mdash;no matter how tiny&mdash;can pass a statistical
+        significance test. Cohen&rsquo;s <em>d</em> answers a different question: <em>is the
+        difference big enough to matter?</em>
+      </p>
+      <div class="equation" data-display-expr="d = \frac{\bar{x}_B - \bar{x}_A}{s_{\text{pooled}}}"></div>
+      <p>
+        It measures the gap between two group means in units of their pooled standard deviation.
+        Benchmarks:
+      </p>
+      <p>
+        &bull; |<em>d</em>| &lt; 0.2 &mdash; negligible (not worth acting on)<br>
+        &bull; |<em>d</em>| &asymp; 0.5 &mdash; medium (noticeable in practice)<br>
+        &bull; |<em>d</em>| &ge; 0.8 &mdash; large (hard to miss)
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The &ldquo;Did that change actually help?&rdquo;
+        chapter compares complexity distributions from before and after annotated events
+        (migrations, rewrites, tooling changes) using Cohen&rsquo;s <em>d</em>.
+        The bar chart shows the effect size for each event: green bars pointing left mean
+        improvement; red bars pointing right mean things got worse.
+      </div>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Chapter 5: Structural and risk metrics                         -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>5. Structural and risk metrics</h2>
+      <p class="chapter-intro">Beyond complexity: what does the shape of the codebase tell us?</p>
+
+      <h3>Import chain depth</h3>
+      <p>
+        For each file, the <em>import depth</em> is the length of the longest chain of transitive
+        imports: if A imports B, and B imports C, then A has depth 2. Files with no imports have
+        depth 0. Cycles are broken by returning 0 if a file is revisited during traversal.
+      </p>
+      <p>
+        Deep chains amplify change-ripple risk: modifying a deeply-nested utility can cascade
+        through many layers. The dashboard tracks both the maximum and average depth over time.
+      </p>
+
+      <h3>Knowledge concentration (bus factor proxy)</h3>
+      <p>
+        For each month, we count files that were modified by only one distinct author. A high
+        ratio means knowledge is concentrated in individuals&mdash;if that person leaves, the
+        code they exclusively maintain is at risk.
+      </p>
+      <p>
+        Note: this is computed per-month from churn data (not cumulative lifetime ownership),
+        so it captures recent knowledge distribution rather than all-time. Low-activity months
+        naturally show higher single-author ratios simply because fewer people committed code.
+      </p>
+
+      <h3>Test-to-complexity ratio</h3>
+      <p>
+        Test LOC divided by total cognitive complexity across the codebase. Higher values mean
+        more test investment per unit of complexity. A falling ratio suggests complex code is
+        growing faster than the tests that cover it.
+      </p>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Chapter 6: Ecological fallacies                                -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>6. When aggregates lie</h2>
+      <p class="chapter-intro">The overall trend can hide&mdash;or reverse&mdash;what&rsquo;s happening inside groups.</p>
+
+      <h3>Simpson&rsquo;s paradox</h3>
+      <p>
+        An overall trend can <em>reverse direction</em> when you break the data into groups.
+        Classic example: total complexity is rising, but every team&rsquo;s complexity is falling.
+        How? Because the team with the most files (and highest complexity) is growing the fastest.
+        The compositional shift masks the per-group improvements.
+      </p>
+      <p>
+        This isn&rsquo;t a bug or a trick&mdash;it&rsquo;s a real phenomenon that arises whenever
+        group sizes change. The fix is to always look at group-level trends alongside the aggregate.
+      </p>
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Varves automatically detects Simpson&rsquo;s paradox
+        by comparing the overall trend direction to per-group trends. When they diverge,
+        a warning appears in the &ldquo;Is the big picture hiding something?&rdquo; chapter.
+        The group-level breakdowns are available as faceted sub-charts on every time-series panel.
+      </div>
+
+      <!-- ════════════════════════════════════════════════════════════════ -->
+      <!-- Reading guide                                                   -->
+      <!-- ════════════════════════════════════════════════════════════════ -->
+
+      <h2>Putting it all together</h2>
+      <p>
+        When you look at a chart on the dashboard, here&rsquo;s a systematic way to read it:
+      </p>
+      <p>
+        <strong>1. What&rsquo;s the level?</strong> Look at the current value. Is complexity high
+        or low? How many files are orphaned? This is the &ldquo;where are we now?&rdquo; question.
+      </p>
+      <p>
+        <strong>2. What&rsquo;s the trend?</strong> Toggle the OLS trend line. Is the slope positive
+        (getting worse) or negative (improving)? Check the R&sup2;&mdash;if it&rsquo;s low, the trend
+        is noisy and the direction is uncertain.
+      </p>
+      <p>
+        <strong>3. Is it stable?</strong> Toggle the CI bands. Wide bands mean high month-to-month
+        variability. Look at the rolling average to see through the noise.
+      </p>
+      <p>
+        <strong>4. Were there shifts?</strong> Toggle changepoints. If a vertical line appears, the
+        slope changed meaningfully at that date. Check the annotation: what was the slope before and
+        after? Does the breakpoint align with a known event (migration, rewrite, team change)?
+      </p>
+      <p>
+        <strong>5. Is the aggregate honest?</strong> Expand the group facets. If the overall line
+        goes up but every group&rsquo;s line goes down, that&rsquo;s Simpson&rsquo;s paradox&mdash;the
+        composition is shifting, not the quality.
+      </p>
+      <p>
+        <strong>6. Did interventions work?</strong> Check the effect sizes in the impact chapter. A
+        large negative Cohen&rsquo;s <em>d</em> means complexity dropped meaningfully after an event.
+        A negligible <em>d</em> means the change didn&rsquo;t move the needle, no matter what it felt like.
+      </p>
+
+    </div>
+  </div><!-- /tab-primer -->
 
 </div>
 
@@ -4258,6 +4687,22 @@ function renderEventsTimeline(data, container) {
 
   container.appendChild(timeline);
 }
+
+// =========================================================================
+// Tab switching
+// =========================================================================
+
+document.querySelector(".tab-bar").addEventListener("click", (e) => {
+  const btn = e.target.closest(".tab-btn");
+  if (!btn) return;
+  const target = btn.dataset.tab;
+  for (const b of document.querySelectorAll(".tab-btn")) {
+    b.classList.toggle("active", b.dataset.tab === target);
+  }
+  for (const p of document.querySelectorAll(".tab-panel")) {
+    p.classList.toggle("active", p.id === `tab-${target}`);
+  }
+});
 
 // =========================================================================
 // KaTeX rendering for statistics guide

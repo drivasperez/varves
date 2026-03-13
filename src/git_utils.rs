@@ -3,6 +3,7 @@ use std::fmt;
 use anyhow::{Context, Result};
 
 /// Parsed YYYY-MM value.
+// r[impl git-utils.year-month]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct YearMonth {
     pub year: i32,
@@ -126,6 +127,7 @@ fn resolve_commit_at_month(
 /// For each month, finds the last first-parent commit before the 15th.
 /// Much faster than calling `resolve_commit_at_month` per month, since it
 /// walks the history only once.
+// r[impl git-utils.bulk-commit-resolution]
 pub fn resolve_commits_bulk(
     repo: &git2::Repository,
     branch: &str,

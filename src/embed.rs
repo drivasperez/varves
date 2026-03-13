@@ -18,6 +18,7 @@ const IMAGES: &[(&str, &str, &[u8])] = &[
 ];
 
 /// Replace `src="img/..."` references with inline base64 data URIs.
+// r[impl embed.image-inlining]
 fn inline_images(html: &str) -> String {
     let mut result = html.to_string();
     for &(path, mime, bytes) in IMAGES {
@@ -30,6 +31,7 @@ fn inline_images(html: &str) -> String {
 }
 
 /// Embed aggregated JSON data into the HTML template.
+// r[impl embed.template-injection]
 pub fn embed_in_template(json_data: &str) -> String {
     let replacement = format!(
         "<script id=\"varves-data\" type=\"application/json\">\n{}",

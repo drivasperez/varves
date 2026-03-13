@@ -26,6 +26,9 @@ pub struct ReportConfig<'a> {
 }
 
 /// Orchestrate the full report pipeline: snapshot → churn → aggregate → embed → write HTML.
+// r[impl report.orchestration]
+// r[impl report.parallel-execution]
+// r[impl report.output-modes]
 pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
     // Validate inputs before doing expensive work.
     if let Some(p) = config.events_path {
@@ -41,6 +44,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
     let branch = config.branch;
     let excludes = config.excludes;
 
+    // r[impl report.month-range]
     // Resolve month range.
     let since_ym = match config.since {
         Some(s) => YearMonth::parse(s)?,
@@ -165,6 +169,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
 }
 
 /// Detect the first commit month on the given branch.
+// r[impl report.month-range]
 fn detect_first_commit_month(repo_path: &Path, branch: &str) -> Result<YearMonth> {
     let repo = git2::Repository::open(repo_path).context("cannot open git repository")?;
 

@@ -87,6 +87,7 @@ const BOOTSTRAP_RESAMPLES: usize = 1000;
 // ── Public entry point ──────────────────────────────────────────────
 
 /// Aggregate snapshots, churn data, and events into a full report.
+// r[impl aggregate.basic-counts]
 pub fn aggregate_all(
     snapshots: &[Snapshot],
     churn: Option<&ChurnReport>,
@@ -190,6 +191,23 @@ pub fn aggregate_all(
 
 // ── Per-month aggregation ───────────────────────────────────────────
 
+// r[impl aggregate.basic-counts]
+// r[impl aggregate.complexity-stats]
+// r[impl aggregate.import-stats]
+// r[impl aggregate.file-churn]
+// r[impl aggregate.git-churn]
+// r[impl aggregate.hotspots]
+// r[impl aggregate.code-health]
+// r[impl aggregate.function-size]
+// r[impl aggregate.external-deps]
+// r[impl aggregate.exports]
+// r[impl aggregate.cycles]
+// r[impl aggregate.test-metrics]
+// r[impl aggregate.gini]
+// r[impl aggregate.churn-concentration]
+// r[impl aggregate.knowledge-concentration]
+// r[impl aggregate.test-complexity-ratio]
+// r[impl aggregate.import-depth]
 fn aggregate_month(
     snap: &Snapshot,
     churn_interval: Option<&ChurnInterval>,
@@ -608,6 +626,7 @@ const STALE_THRESHOLD_MONTHS: usize = 6;
 const STALE_TOP_N: usize = 20;
 
 /// Compute per-file code age for each month using cumulative churn data.
+// r[impl aggregate.code-age]
 fn compute_code_age(
     months: &mut [MonthAggregate],
     snapshots: &[Snapshot],
@@ -708,6 +727,7 @@ fn compute_code_age(
 
 // ── Bootstrap CIs ───────────────────────────────────────────────────
 
+// r[impl aggregate.bootstrap-cis]
 fn compute_bootstrap_cis(months: &mut [MonthAggregate], snapshots: &[Snapshot]) {
     // Build a mapping from month string to snapshot (skip error stubs).
     let snap_map: HashMap<&str, &Snapshot> = snapshots
@@ -771,6 +791,7 @@ fn compute_bootstrap_cis(months: &mut [MonthAggregate], snapshots: &[Snapshot]) 
 
 // ── Rolling averages ────────────────────────────────────────────────
 
+// r[impl aggregate.rolling-averages]
 fn compute_rolling_averages(months: &mut [MonthAggregate]) {
     for &metric in TREND_METRICS {
         let values: Vec<Option<f64>> = months
@@ -786,6 +807,7 @@ fn compute_rolling_averages(months: &mut [MonthAggregate]) {
 
 // ── Distributions ───────────────────────────────────────────────────
 
+// r[impl aggregate.distributions]
 fn compute_distributions(
     months: &[MonthAggregate],
     snapshots: &[Snapshot],
@@ -890,6 +912,7 @@ fn month_distance(a: &str, b: &str) -> i32 {
 
 // ── Leaderboard changes ─────────────────────────────────────────────
 
+// r[impl aggregate.leaderboard]
 fn compute_leaderboard_changes(months: &mut [MonthAggregate], snapshots: &[Snapshot]) {
     let snap_map: HashMap<&str, &Snapshot> = snapshots
         .iter()
@@ -968,6 +991,7 @@ fn compute_leaderboard_changes(months: &mut [MonthAggregate], snapshots: &[Snaps
 
 // ── Full leaderboard ────────────────────────────────────────────────
 
+// r[impl aggregate.leaderboard]
 fn compute_leaderboard(months: &[MonthAggregate]) -> Vec<LeaderboardEntry> {
     // Track all files that ever appeared in top 10.
     let mut file_data: HashMap<String, LeaderboardEntry> = HashMap::new();
@@ -1017,6 +1041,7 @@ fn compute_leaderboard(months: &[MonthAggregate]) -> Vec<LeaderboardEntry> {
 
 // ── Persistent hotspots ─────────────────────────────────────────────
 
+// r[impl aggregate.persistent-hotspots]
 fn compute_persistent_hotspots(months: &[MonthAggregate]) -> Vec<PersistentHotspot> {
     let mut file_data: HashMap<String, (usize, usize, Vec<f64>, u64)> = HashMap::new();
 
@@ -1059,6 +1084,7 @@ fn compute_persistent_hotspots(months: &[MonthAggregate]) -> Vec<PersistentHotsp
 
 // ── Trends ──────────────────────────────────────────────────────────
 
+// r[impl aggregate.trends]
 fn compute_trends(months: &[MonthAggregate]) -> HashMap<String, TrendLine> {
     let xs: Vec<f64> = (0..months.len()).map(|i| i as f64).collect();
     let mut trends = HashMap::new();
@@ -1096,6 +1122,7 @@ const CHANGEPOINT_METRICS: &[&str] = &[
     "max_import_depth",
 ];
 
+// r[impl aggregate.changepoints]
 fn compute_changepoints(months: &[MonthAggregate]) -> HashMap<String, Vec<MetricChangepoint>> {
     let xs: Vec<f64> = (0..months.len()).map(|i| i as f64).collect();
     let mut result = HashMap::new();
@@ -1123,6 +1150,7 @@ fn compute_changepoints(months: &[MonthAggregate]) -> HashMap<String, Vec<Metric
     result
 }
 
+// r[impl aggregate.segment-trends]
 fn compute_segment_trends(
     months: &[MonthAggregate],
     events: &[EventAnnotation],
@@ -1208,6 +1236,7 @@ fn compute_segment_trends(
 
 // ── Effect sizes ────────────────────────────────────────────────────
 
+// r[impl aggregate.effect-sizes]
 fn compute_effect_sizes(
     snapshots: &[Snapshot],
     events: &[EventAnnotation],
@@ -1317,6 +1346,7 @@ fn file_group(path: &str, depth: usize) -> String {
     }
 }
 
+// r[impl aggregate.groups]
 fn compute_groups(
     snapshots: &[Snapshot],
     _months: &[MonthAggregate],
@@ -1442,6 +1472,7 @@ fn trend_direction(trends: &HashMap<String, TrendLine>, metric: &str) -> &'stati
     }
 }
 
+// r[impl aggregate.simpsons-paradox]
 fn detect_simpsons_paradox(
     overall_trends: &HashMap<String, TrendLine>,
     groups: &[GroupData],

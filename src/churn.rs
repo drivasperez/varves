@@ -21,6 +21,9 @@ struct FileAccum {
 }
 
 /// Run the churn analysis.
+// r[impl churn.monthly-intervals]
+// r[impl churn.first-parent-only]
+// r[impl churn.per-file-stats]
 pub fn run(
     repo_path: &Path,
     branch: &str,
@@ -33,6 +36,8 @@ pub fn run(
 
 /// Run the churn analysis with an optional pre-created progress bar.
 /// If `cache_dir` is provided, per-month churn intervals are cached and reused.
+// r[impl churn.monthly-intervals]
+// r[impl churn.caching]
 pub fn run_with_progress(
     repo_path: &Path,
     branch: &str,
@@ -49,6 +54,7 @@ pub fn run_with_progress(
     let until_ym = YearMonth::parse(until)?;
     anyhow::ensure!(since_ym <= until_ym, "--since must be <= --until");
 
+    // r[impl churn.branch-resolution]
     // Resolve the branch tip.
     let branch_ref = repo
         .find_branch(branch, git2::BranchType::Local)

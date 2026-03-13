@@ -4,6 +4,14 @@ use serde::{Deserialize, Serialize};
 pub use crate::test_metrics::TestFileMetrics;
 
 /// Metrics computed for a single TypeScript file.
+// r[impl metrics.comment-lines]
+// r[impl metrics.ts-ignore-count]
+// r[impl metrics.ts-expect-error-count]
+// r[impl metrics.type-cast-count]
+// r[impl metrics.non-null-assertion-count]
+// r[impl metrics.function-locs]
+// r[impl metrics.export-count]
+// r[impl metrics.in-cycle]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileMetrics {
     /// Path relative to the project root.
@@ -85,6 +93,7 @@ pub struct RawFileMetrics {
 }
 
 /// Churn metrics for a single file within one monthly interval.
+// r[impl churn.per-file-stats]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileChurn {
     /// Path relative to the repository root.
@@ -100,6 +109,7 @@ pub struct FileChurn {
 }
 
 /// Churn data for a single monthly interval.
+// r[impl churn.monthly-intervals]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChurnInterval {
     /// Month in YYYY-MM format.
@@ -168,6 +178,7 @@ use std::collections::HashMap;
 use crate::stats::{ConfidenceInterval, HistogramBin, TrendLine};
 
 /// A detected trend discontinuity in a metric time series.
+// r[impl aggregate.changepoints]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MetricChangepoint {
     /// Month string (YYYY-MM) where the break occurs.
@@ -194,6 +205,7 @@ pub struct AggregatedOutput {
     pub effect_sizes: EffectSizes,
     pub groups: Vec<GroupData>,
     pub simpsons_paradox_warnings: Vec<SimpsonsParadoxWarning>,
+    // r[impl aggregate.changepoints]
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub changepoints: HashMap<String, Vec<MetricChangepoint>>,
 }
@@ -278,16 +290,21 @@ pub struct MonthAggregate {
 
     // ── Test metrics (all Option for backwards compatibility) ────────
     // ── Derived statistical metrics ────────────────────────────────────
+    // r[impl aggregate.gini]
     pub complexity_gini: f64,
     pub loc_gini: f64,
+    // r[impl aggregate.churn-concentration]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub churn_concentration: Option<f64>,
+    // r[impl aggregate.knowledge-concentration]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub single_author_files: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub single_author_ratio: Option<f64>,
+    // r[impl aggregate.test-complexity-ratio]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_complexity_ratio: Option<f64>,
+    // r[impl aggregate.import-depth]
     pub max_import_depth: usize,
     pub avg_import_depth: f64,
 
