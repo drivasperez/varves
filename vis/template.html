@@ -2237,14 +2237,20 @@ function chartBumpChart(data) {
 
   const w = chartWidth();
   const hasEvents = data.events && data.events.length > 0;
+
+  // Compute right margin to fit the longest end-label
+  const maxLabelLen = Math.max(...topFiles.map((f) => shortName(f).length));
+  const marginRight = Math.min(maxLabelLen * 5.5 + 16, 220);
+
   const plot = Plot.plot({
     ...darkTheme(),
-    ...(hasEvents ? { marginTop: 160 } : {}),
+    marginTop: hasEvents ? 160 : 20,
+    marginRight,
     width: w,
-    height: Math.max(340, topFiles.length * 20),
+    height: Math.max(480, topFiles.length * 38),
     x: { type: "time", label: null },
     y: {
-      label: "Rank",
+      label: "\u2193 Rank",
       domain: [10.5, 0.5],
       ticks: 10,
       tickFormat: (d) => d >= 1 && d <= 10 ? String(d) : "",
@@ -2271,11 +2277,11 @@ function chartBumpChart(data) {
         fillOpacity: (d) => fileStatusMap.get(d.file) === "active" ? 0.9 : 0.4,
         r: 3,
       }),
-      // Labels at the last appearance
+      // End-labels: file name at the rightmost ranked point only
       ...topFiles.map((file) => {
-        const pts = plotData.filter((d) => d.file === file);
-        if (pts.length === 0) return [];
-        const last = pts[pts.length - 1];
+        const ranked = plotData.filter((d) => d.file === file && d.rank != null);
+        if (ranked.length === 0) return [];
+        const last = ranked[ranked.length - 1];
         return Plot.text([last], {
           x: "date",
           y: "rank",
@@ -3078,6 +3084,114 @@ async function render() {
               : d < 0 ? "Complexity has decreased." : "Complexity has increased.");
           effectDiv.appendChild(p);
         }
+
+        // Per-event effect sizes bar chart
+        const perEvent = data.effect_sizes.per_event;
+        if (perEvent && perEvent.length > 0) {
+          const barData = perEvent.map((e) => ({
+            label: e.label,
+            d: e.cohens_d,
+            absD: Math.abs(e.cohens_d),
+            direction: e.cohens_d < 0 ? "improved" : "worsened",
+            size: Math.abs(e.cohens_d) < 0.2 ? "negligible" : Math.abs(e.cohens_d) < 0.5 ? "small" : Math.abs(e.cohens_d) < 0.8 ? "medium" : "large",
+          }));
+
+          const barChart = Plot.plot({
+            ...darkTheme(),
+            width: Math.min(chartWidth(), 700),
+            height: Math.max(120, barData.length * 36 + 60),
+            marginLeft: Math.max(...barData.map((d) => d.label.length)) * 6.5 + 12,
+            marginRight: 60,
+            x: {
+              label: "Cohen\u2019s d (complexity shift after event)",
+              domain: [
+                Math.min(-0.8, ...barData.map((d) => d.d)) - 0.1,
+                Math.max(0.8, ...barData.map((d) => d.d)) + 0.1,
+              ],
+            },
+            y: { label: null, domain: barData.map((d) => d.label), padding: 0.3 },
+            marks: [
+              Plot.ruleX([0], { stroke: "var(--fg-muted)", strokeOpacity: 0.3 }),
+              // Threshold bands
+              Plot.rectX([{ x1: -0.2, x2: 0.2 }], { x1: "x1", x2: "x2", fill: "var(--fg-muted)", fillOpacity: 0.05 }),
+              Plot.barX(barData, {
+                x: "d",
+                y: "label",
+                fill: (d) => d.d < 0 ? "var(--accent-2)" : "var(--accent-5)",
+                fillOpacity: (d) => d.absD < 0.2 ? 0.3 : 0.7,
+              }),
+              Plot.text(barData, {
+                x: "d",
+                y: "label",
+                text: (d) => `${d.d > 0 ? "+" : ""}${d.d.toFixed(2)} (${d.size})`,
+                dx: (d) => d.d >= 0 ? 6 : -6,
+                textAnchor: (d) => d.d >= 0 ? "start" : "end",
+                fill: "var(--fg)",
+                fontSize: 10,
+              }),
+              // Threshold labels
+              Plot.text([{ x: -0.2 }], { x: "x", text: ["\u2190 improved"], dy: -barData.length * 18 - 12, fill: "var(--accent-2)", fontSize: 9, textAnchor: "end" }),
+              Plot.text([{ x: 0.2 }], { x: "x", text: ["worsened \u2192"], dy: -barData.length * 18 - 12, fill: "var(--accent-5)", fontSize: 9, textAnchor: "start" }),
+            ],
+          });
+          effectDiv.appendChild(barChart);
+        }
+
+        // Segment trends: slope per segment for complexity_mean
+        if (data.segment_trends) {
+          const cmTrends = data.segment_trends["complexity_mean"] || data.segment_trends["complexity_median"];
+          if (cmTrends && cmTrends.length > 0) {
+            const segData = cmTrends.map((s) => ({
+              segment: s.segment,
+              slope: s.slope,
+              ci_lower: s.ci_lower,
+              ci_upper: s.ci_upper,
+              n: s.n,
+              direction: s.slope < 0 ? "improving" : "worsening",
+            }));
+
+            const segChart = Plot.plot({
+              ...darkTheme(),
+              width: Math.min(chartWidth(), 700),
+              height: Math.max(120, segData.length * 36 + 60),
+              marginLeft: Math.max(...segData.map((d) => d.segment.length)) * 5.5 + 12,
+              marginRight: 60,
+              x: { label: "Complexity trend (slope per month)" },
+              y: { label: null, domain: segData.map((d) => d.segment), padding: 0.3 },
+              marks: [
+                Plot.ruleX([0], { stroke: "var(--fg-muted)", strokeOpacity: 0.3 }),
+                // CI whiskers
+                Plot.ruleX(segData, {
+                  x1: "ci_lower", x2: "ci_upper", y: "segment",
+                  stroke: "var(--fg-muted)", strokeOpacity: 0.4, strokeWidth: 1.5,
+                }),
+                Plot.dot(segData, {
+                  x: "slope",
+                  y: "segment",
+                  fill: (d) => d.slope < 0 ? "var(--accent-2)" : "var(--accent-5)",
+                  r: 5,
+                }),
+                Plot.text(segData, {
+                  x: "ci_upper",
+                  y: "segment",
+                  text: (d) => `${d.slope > 0 ? "+" : ""}${d.slope.toFixed(3)}/mo (n=${d.n})`,
+                  dx: 8,
+                  textAnchor: "start",
+                  fill: "var(--fg-muted)",
+                  fontSize: 9,
+                }),
+              ],
+            });
+
+            effectDiv.appendChild(document.createElement("br"));
+            const segLabel = document.createElement("p");
+            segLabel.className = "description";
+            segLabel.innerHTML = "Complexity trend between events \u2014 slope of the regression line in each segment, with 95% confidence interval:";
+            effectDiv.appendChild(segLabel);
+            effectDiv.appendChild(segChart);
+          }
+        }
+
         chartArea.appendChild(section(
           null, null, effectDiv,
           "<strong>Cohen\u2019s <em>d</em></strong> measures the size of a difference in practical terms: the gap between two group means, divided by their pooled standard deviation. " +
