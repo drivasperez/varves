@@ -183,7 +183,7 @@ Pooled Cohen's d effect size: `(mean_b − mean_a) / pooled_sd`. Returns 0.0 if 
 Trailing rolling average with a given window size. None entries are skipped; if all values in a window are None, the result is None.
 
 ### stats.changepoint-detection
-Detect changepoints using binary segmentation with BIC. For each candidate split, fit two OLS segments and accept only if the BIC improves over a single line. Minimum segment size is 3 points. Recurse on each half for up to `max_changepoints` breakpoints.
+Detect changepoints using binary segmentation with BIC. For each candidate split, fit two OLS segments and accept only if the BIC improves by at least 10 units over a single line (very strong evidence on the Kass–Raftery scale). Minimum segment size is 3 points. Recurse on each half for up to `max_changepoints` breakpoints.
 
 ### stats.changepoint-bic
 The BIC score penalises model complexity: `BIC = n·ln(RSS/n) + k·ln(n)`, where k=2 for a single line and k=5 for a two-segment model.

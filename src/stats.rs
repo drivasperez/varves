@@ -478,7 +478,15 @@ fn find_changepoints_recursive(
         }
     }
 
+    // Require meaningful BIC improvement (at least 10 units — "very strong
+    // evidence" on the Kass–Raftery scale) to avoid flagging minor wiggles.
+    const MIN_BIC_IMPROVEMENT: f64 = 10.0;
+
     if let Some(k) = best_split {
+        if bic_null - best_bic < MIN_BIC_IMPROVEMENT {
+            return;
+        }
+
         let slope_before = ols_regression(&xs[..k], &ys[..k])
             .map(|o| round4(o.slope))
             .unwrap_or(0.0);
