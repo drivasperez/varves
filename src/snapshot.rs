@@ -145,6 +145,7 @@ pub fn run_snapshot_loop_with_progress(
                             commit: String::new(),
                             month: ym.to_string(),
                             error: Some(e.to_string()),
+                            test_files: None,
                         };
                         results.lock().unwrap().push((idx, error_snap));
                     }
@@ -181,6 +182,7 @@ fn process_month(
                 commit: String::new(),
                 month: ym.to_string(),
                 error: None,
+                test_files: None,
             });
         }
     };
@@ -191,7 +193,28 @@ fn process_month(
     let cache_file = cache_dir.join(format!("{}-{}.json", ym, commit_short));
     if cache_file.exists() {
         let content = std::fs::read_to_string(&cache_file)?;
-        let snap: Snapshot = serde_json::from_str(&content)?;
+        let mut snap: Snapshot = serde_json::from_str(&content)?;
+
+        // Re-scan test files if the cached snapshot predates test metrics.
+        if snap.test_files.is_none() && snap.error.is_none() && !snap.commit.is_empty() {
+            pb.set_message(format!("{ym} backfilling tests"));
+
+            let worktree_dir = cache_dir.join(format!(
+                "worktree-{}-{}-{}",
+                ym,
+                commit_short,
+                std::process::id()
+            ));
+            if create_worktree(repo_path, &worktree_dir, &oid.to_string()).is_ok() {
+                let test_files = scan::scan_test_files(&worktree_dir).unwrap_or_default();
+                let _ = remove_worktree(repo_path, &worktree_dir);
+                snap.test_files = Some(test_files);
+                // Update cache.
+                let updated = serde_json::to_string_pretty(&snap)?;
+                std::fs::write(&cache_file, &updated)?;
+            }
+        }
+
         return Ok(snap);
     }
 
@@ -207,14 +230,16 @@ fn process_month(
     create_worktree(repo_path, &worktree_dir, &oid.to_string())
         .with_context(|| format!("creating worktree at {}", worktree_dir.display()))?;
 
-    // Scan the worktree.
+    // Scan the worktree (source + test files).
     let scan_result = scan::scan_project(&worktree_dir, excludes);
+    let test_result = scan::scan_test_files(&worktree_dir);
 
     // Clean up worktree.
     let _ = remove_worktree(repo_path, &worktree_dir);
 
     let project = scan_result
         .with_context(|| format!("scanning worktree at {}", worktree_dir.display()))?;
+    let test_files = test_result.unwrap_or_default();
 
     let snap = Snapshot {
         generated_at: project.generated_at,
@@ -224,6 +249,7 @@ fn process_month(
         commit: oid.to_string(),
         month: ym.to_string(),
         error: None,
+        test_files: Some(test_files),
     };
 
     // Write to cache.

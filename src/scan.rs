@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use rayon::prelude::*;
 
+use crate::test_metrics::{self, TestFileMetrics};
 use crate::types::ProjectMetrics;
 use crate::{import_graph, metrics, walk};
 
@@ -50,7 +51,30 @@ pub fn scan_project(root: &Path, excludes: &[String]) -> Result<ProjectMetrics> 
         project_root: root.to_string_lossy().into_owned(),
         file_count: file_metrics.len(),
         files: file_metrics,
+        test_files: None,
     })
+}
+
+/// Scan test files under `root` and return per-file test metrics.
+pub fn scan_test_files(root: &Path) -> Result<Vec<TestFileMetrics>> {
+    let test_paths = walk::discover_test_files(root)?;
+
+    let metrics: Vec<_> = test_paths
+        .par_iter()
+        .filter_map(|rel_path| {
+            let abs_path = root.join(rel_path);
+            let source = match std::fs::read_to_string(&abs_path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("warning: cannot read test file {}: {e}", rel_path.display());
+                    return None;
+                }
+            };
+            Some(test_metrics::compute_test_file_metrics(rel_path, &source))
+        })
+        .collect();
+
+    Ok(metrics)
 }
 
 #[cfg(test)]

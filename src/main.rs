@@ -16,6 +16,7 @@ mod report;
 mod scan;
 mod snapshot;
 mod stats;
+mod test_metrics;
 mod types;
 mod walk;
 
@@ -279,7 +280,11 @@ fn main() -> Result<()> {
 fn run_scan(root: &Path, excludes: &[String], json: bool) -> Result<()> {
     let start = Instant::now();
 
-    let report = scan::scan_project(root, excludes)?;
+    let mut report = scan::scan_project(root, excludes)?;
+    let test_files = scan::scan_test_files(root)?;
+    if !test_files.is_empty() {
+        report.test_files = Some(test_files);
+    }
 
     let elapsed = start.elapsed();
 

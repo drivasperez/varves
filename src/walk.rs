@@ -8,13 +8,36 @@ use anyhow::Result;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
 
-/// Default exclusion patterns baked into the tool.
-pub const DEFAULT_EXCLUSIONS: &[&str] = &[
+/// Patterns that match test files.
+pub const TEST_PATTERNS: &[&str] = &[
     "**/*.test.ts",
     "**/*.test.tsx",
     "**/*.spec.ts",
     "**/*.spec.tsx",
     "**/__tests__/**",
+];
+
+/// Patterns for generated/vendored/build artefacts (always excluded).
+const NON_SOURCE_PATTERNS: &[&str] = &[
+    "**/*.generated.ts",
+    "**/*.generated.tsx",
+    "**/generated/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/*.graphql.ts",
+    "**/*.graphql.tsx",
+];
+
+/// Default exclusion patterns baked into the tool (tests + generated/vendored).
+pub const DEFAULT_EXCLUSIONS: &[&str] = &[
+    // Test patterns
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/*.spec.tsx",
+    "**/__tests__/**",
+    // Non-source patterns
     "**/*.generated.ts",
     "**/*.generated.tsx",
     "**/generated/**",
@@ -59,6 +82,52 @@ pub fn discover_files(root: &Path, extra_excludes: &[String]) -> Result<Vec<Path
         let rel = path.strip_prefix(root).unwrap_or(path);
 
         if exclusions.is_match(rel) {
+            continue;
+        }
+
+        files.push(rel.to_path_buf());
+    }
+
+    files.sort();
+    Ok(files)
+}
+
+/// Discover test files under `root` — files matching `TEST_PATTERNS`,
+/// excluding generated/vendored artefacts.
+///
+/// Returns paths relative to `root`.
+pub fn discover_test_files(root: &Path) -> Result<Vec<PathBuf>> {
+    let test_set = {
+        let mut b = GlobSetBuilder::new();
+        for p in TEST_PATTERNS {
+            b.add(Glob::new(p)?);
+        }
+        b.build()?
+    };
+    let non_source_set = {
+        let mut b = GlobSetBuilder::new();
+        for p in NON_SOURCE_PATTERNS {
+            b.add(Glob::new(p)?);
+        }
+        b.build()?
+    };
+
+    let mut files = Vec::new();
+    for entry in WalkBuilder::new(root).hidden(false).build() {
+        let entry = entry?;
+        let path = entry.path();
+
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext != "ts" && ext != "tsx" {
+            continue;
+        }
+
+        let rel = path.strip_prefix(root).unwrap_or(path);
+
+        if non_source_set.is_match(rel) {
+            continue;
+        }
+        if !test_set.is_match(rel) {
             continue;
         }
 
@@ -169,5 +238,56 @@ mod tests {
         let names: Vec<&str> = files.iter().map(|p| p.to_str().unwrap()).collect();
         assert!(names.contains(&"src/index.ts"));
         assert!(!names.contains(&"ignored_dir/secret.ts"));
+    }
+
+    #[test]
+    fn discovers_test_files() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        create_file(root, "src/index.ts");
+        create_file(root, "src/index.test.ts");
+        create_file(root, "src/index.spec.tsx");
+        create_file(root, "src/__tests__/helper.ts");
+
+        let files = discover_test_files(root).unwrap();
+        let names: Vec<&str> = files.iter().map(|p| p.to_str().unwrap()).collect();
+        assert!(names.contains(&"src/index.test.ts"));
+        assert!(names.contains(&"src/index.spec.tsx"));
+        assert!(names.contains(&"src/__tests__/helper.ts"));
+        assert!(!names.contains(&"src/index.ts"));
+    }
+
+    #[test]
+    fn test_and_source_are_disjoint() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        create_file(root, "src/index.ts");
+        create_file(root, "src/index.test.ts");
+        create_file(root, "src/foo.spec.ts");
+        create_file(root, "src/__tests__/bar.ts");
+
+        let sources = discover_files(root, &[]).unwrap();
+        let tests = discover_test_files(root).unwrap();
+
+        let source_set: std::collections::HashSet<_> = sources.into_iter().collect();
+        let test_set: std::collections::HashSet<_> = tests.into_iter().collect();
+        assert!(source_set.is_disjoint(&test_set));
+    }
+
+    #[test]
+    fn test_excludes_generated() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        create_file(root, "src/index.test.ts");
+        create_file(root, "dist/index.test.ts");
+        create_file(root, "generated/foo.test.ts");
+        create_file(root, "node_modules/pkg/index.test.ts");
+
+        let files = discover_test_files(root).unwrap();
+        let names: Vec<&str> = files.iter().map(|p| p.to_str().unwrap()).collect();
+        assert!(names.contains(&"src/index.test.ts"));
+        assert!(!names.contains(&"dist/index.test.ts"));
+        assert!(!names.contains(&"generated/foo.test.ts"));
+        assert!(!names.contains(&"node_modules/pkg/index.test.ts"));
     }
 }

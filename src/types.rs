@@ -1,6 +1,8 @@
 // r[impl output.json-format]
 use serde::{Deserialize, Serialize};
 
+pub use crate::test_metrics::TestFileMetrics;
+
 /// Metrics computed for a single TypeScript file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileMetrics {
@@ -35,6 +37,9 @@ pub struct ProjectMetrics {
     pub file_count: usize,
     /// Per-file metrics.
     pub files: Vec<FileMetrics>,
+    /// Test file metrics (if test scanning is enabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_files: Option<Vec<TestFileMetrics>>,
 }
 
 /// Intermediate per-file data before import graph resolution.
@@ -110,6 +115,9 @@ pub struct Snapshot {
     /// If set, the snapshot is an error stub (e.g. no commit found).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Test file metrics (populated since v0.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_files: Option<Vec<TestFileMetrics>>,
 }
 
 // ── Event annotations ───────────────────────────────────────────────
@@ -186,6 +194,24 @@ pub struct MonthAggregate {
 
     pub rolling_avg: HashMap<String, Option<f64>>,
     pub ci: HashMap<String, Option<ConfidenceInterval>>,
+
+    // ── Test metrics (all Option for backwards compatibility) ────────
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_file_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_loc: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_to_code_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_coverage_breadth: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assertion_density: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_test_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mock_density: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -23,6 +23,7 @@ oxc_parser = "0.118"
 oxc_span = "0.118"
 oxc_syntax = "0.118"
 rayon = "1"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

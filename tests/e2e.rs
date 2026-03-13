@@ -372,3 +372,87 @@ fn every_file_has_all_metric_fields() {
         assert!(file["imported_by"].is_array(), "missing imported_by");
     }
 }
+
+// --- Test file metrics ---
+
+#[test]
+fn scan_includes_test_files() {
+    let json = run_json();
+    let test_files = json["test_files"].as_array()
+        .expect("test_files should be present in scan output");
+    assert!(!test_files.is_empty(), "should find test files in fixture project");
+
+    // Should include our known test files.
+    let names: Vec<&str> = test_files.iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    assert!(names.iter().any(|n| n.contains("index.test.ts")), "should find index.test.ts");
+    assert!(names.iter().any(|n| n.contains("greet.test.ts")), "should find greet.test.ts");
+    assert!(names.iter().any(|n| n.contains("index.spec.ts")), "should find index.spec.ts");
+}
+
+#[test]
+fn test_files_have_expected_fields() {
+    let json = run_json();
+    let test_files = json["test_files"].as_array().unwrap();
+    for tf in test_files {
+        assert!(tf["file"].is_string(), "missing file field");
+        assert!(tf["loc"].is_number(), "missing loc");
+        assert!(tf["blank_lines"].is_number(), "missing blank_lines");
+        assert!(tf["test_count"].is_number(), "missing test_count");
+        assert!(tf["describe_count"].is_number(), "missing describe_count");
+        assert!(tf["expect_count"].is_number(), "missing expect_count");
+        assert!(tf["assert_count"].is_number(), "missing assert_count");
+        assert!(tf["mock_count"].is_number(), "missing mock_count");
+    }
+}
+
+#[test]
+fn test_file_metrics_are_correct() {
+    let json = run_json();
+    let test_files = json["test_files"].as_array().unwrap();
+
+    // index.test.ts: 2 tests (it + test), 1 describe, 2 expects, 1 mock (jest.mock)
+    let index_test = test_files.iter()
+        .find(|f| f["file"].as_str().unwrap().ends_with("index.test.ts"))
+        .expect("should find index.test.ts");
+    assert_eq!(index_test["test_count"].as_u64().unwrap(), 2);
+    assert_eq!(index_test["describe_count"].as_u64().unwrap(), 1);
+    assert_eq!(index_test["expect_count"].as_u64().unwrap(), 2);
+    assert_eq!(index_test["mock_count"].as_u64().unwrap(), 1);
+
+    // greet.test.ts: 3 tests (2 it + 1 test), 1 describe, 3 expects, 0 mocks
+    let greet_test = test_files.iter()
+        .find(|f| f["file"].as_str().unwrap().ends_with("greet.test.ts"))
+        .expect("should find greet.test.ts");
+    assert_eq!(greet_test["test_count"].as_u64().unwrap(), 3);
+    assert_eq!(greet_test["describe_count"].as_u64().unwrap(), 1);
+    assert_eq!(greet_test["expect_count"].as_u64().unwrap(), 3);
+    assert_eq!(greet_test["mock_count"].as_u64().unwrap(), 0);
+
+    // index.spec.ts: 1 test (it), 1 describe, 1 expect, 1 mock (vi.mock)
+    let spec_test = test_files.iter()
+        .find(|f| f["file"].as_str().unwrap().ends_with("index.spec.ts"))
+        .expect("should find index.spec.ts");
+    assert_eq!(spec_test["test_count"].as_u64().unwrap(), 1);
+    assert_eq!(spec_test["describe_count"].as_u64().unwrap(), 1);
+    assert_eq!(spec_test["expect_count"].as_u64().unwrap(), 1);
+    assert_eq!(spec_test["mock_count"].as_u64().unwrap(), 1);
+}
+
+#[test]
+fn test_files_not_in_source_files() {
+    let json = run_json();
+    let source_files: Vec<&str> = json["files"].as_array().unwrap()
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    let test_files: Vec<&str> = json["test_files"].as_array().unwrap()
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+
+    for tf in &test_files {
+        assert!(!source_files.contains(tf), "test file {tf} should not appear in source files");
+    }
+}

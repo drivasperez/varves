@@ -1615,6 +1615,8 @@ function renderStats(data) {
       <div class="delta">per file</div>
     </div>
     ${effectNote ? `<div class="stat-card"><div class="label">Complexity shift</div><div class="value" style="font-size:1rem">${effectNote}</div><div class="delta">first vs last snapshot</div></div>` : ""}
+    ${last.test_to_code_ratio != null ? `<div class="stat-card"><div class="label">Test ratio</div><div class="value">${fmt.dec(last.test_to_code_ratio)}</div><div class="delta">test LOC / code LOC</div></div>` : ""}
+    ${last.test_coverage_breadth != null ? `<div class="stat-card"><div class="label">Test coverage</div><div class="value">${(last.test_coverage_breadth * 100).toFixed(0)}%</div><div class="delta">files with tests</div></div>` : ""}
   `;
   return html;
 }
@@ -2931,6 +2933,7 @@ async function render() {
       : filterData(fullData, startMonth, endMonth);
 
     const monthCount = data.months.length;
+    const last = data.months[monthCount - 1];
     rangeInfo.textContent = `${monthCount} months`;
 
     // ── Chapter 1: What does this codebase look like today? ──────────
@@ -3056,7 +3059,127 @@ async function render() {
       chartNewcomerTimeline(data)
     ));
 
-    // ── Chapter 6: Did that change actually help? ────────────────────
+    // ── Chapter 6: How well-tested is it? ──────────────────────────
+
+    if (last.test_file_count != null) {
+      chartArea.appendChild(chapter(
+        "How well-tested is it?",
+        "Test health metrics track whether tests keep pace with code growth, how thoroughly they verify behaviour, and how coupled they are to implementation details."
+      ));
+
+      // Test-to-code ratio over time
+      chartArea.appendChild(section(
+        "Test-to-code ratio",
+        "Ratio of test LOC to production LOC. A falling ratio means code is growing faster than tests.",
+        timeSeriesChart(data, {
+          metricKeys: [
+            { key: "test_to_code_ratio", color: "var(--accent-2)", label: "Test/code ratio" },
+          ],
+          yLabel: "Ratio",
+          height: 280,
+          primaryMetric: "test_to_code_ratio",
+          primaryColor: "var(--accent-2)",
+          tipFn: (d) => `${d.month}\nRatio: ${fmt.dec(d.test_to_code_ratio ?? 0)}`,
+          legendHTML: `<span><span style="color:var(--accent-2)">&#9644;</span> Test/code ratio</span>`,
+        })
+      ));
+
+      // Test coverage breadth over time
+      chartArea.appendChild(section(
+        "Test coverage breadth",
+        "Fraction of source files that have a corresponding test file. A rough proxy for how much of the codebase has any test attention at all.",
+        timeSeriesChart(data, {
+          metricKeys: [
+            { key: "test_coverage_breadth", color: "var(--accent-1)", label: "Coverage breadth" },
+          ],
+          yLabel: "Fraction",
+          yOpts: { domain: [0, 1], tickFormat: ".0%" },
+          height: 280,
+          primaryMetric: "test_coverage_breadth",
+          primaryColor: "var(--accent-1)",
+          extraMarks: (months) => [
+            Plot.ruleY([0.5], { stroke: "var(--fg-muted)", strokeOpacity: 0.3, strokeDasharray: "4,4" }),
+          ],
+          tipFn: (d) => `${d.month}\n${((d.test_coverage_breadth ?? 0) * 100).toFixed(0)}% coverage`,
+          legendHTML: `<span><span style="color:var(--accent-1)">&#9644;</span> Coverage breadth</span><span style="color:var(--fg-muted);font-size:0.8em"> &#8212; 50% reference</span>`,
+        })
+      ));
+
+      // Test growth vs code growth
+      chartArea.appendChild(section(
+        "Test growth vs code growth",
+        "Test LOC and code LOC over time. If the gap widens, test investment is not keeping pace.",
+        (() => {
+          const wrapper = document.createElement("div");
+          const months = data.months.filter(m => m.test_loc != null).map((d) => ({
+            ...d,
+            date: parseMonth(d.month),
+          }));
+          if (months.length === 0) return wrapper;
+          const w = chartWidth();
+          const chart = Plot.plot({
+            ...darkTheme(),
+            width: w,
+            height: 300,
+            x: { type: "time", label: null },
+            y: { label: "Lines of code", tickFormat: "s" },
+            marks: [
+              ...eventMarks(data, months),
+              Plot.areaY(months, { x: "date", y: "total_loc", fill: "var(--accent-1)", fillOpacity: 0.1, curve: "monotone-x" }),
+              Plot.lineY(months, { x: "date", y: "total_loc", stroke: "var(--accent-1)", strokeWidth: 2, curve: "monotone-x" }),
+              Plot.areaY(months, { x: "date", y: "test_loc", fill: "var(--accent-2)", fillOpacity: 0.1, curve: "monotone-x" }),
+              Plot.lineY(months, { x: "date", y: "test_loc", stroke: "var(--accent-2)", strokeWidth: 2, curve: "monotone-x" }),
+              Plot.tip(months, Plot.pointer({
+                x: "date",
+                title: (d) => `${d.month}\nCode: ${fmt.num(d.total_loc)} LOC\nTests: ${fmt.num(d.test_loc)} LOC\n${fmt.num(d.test_count)} tests in ${fmt.num(d.test_file_count)} files`,
+              })),
+            ],
+          });
+          wrapper.appendChild(chart);
+          const legend = document.createElement("div");
+          legend.className = "legend";
+          legend.innerHTML = `<span><span style="color:var(--accent-1)">&#9644;</span> Code LOC</span><span><span style="color:var(--accent-2)">&#9644;</span> Test LOC</span>`;
+          wrapper.appendChild(legend);
+          return wrapper;
+        })()
+      ));
+
+      // Assertion density over time
+      chartArea.appendChild(section(
+        "Assertion density",
+        "Average expect/assert calls per test. Low density means tests that execute code but don\u2019t verify outcomes.",
+        timeSeriesChart(data, {
+          metricKeys: [
+            { key: "assertion_density", color: "var(--accent-3)", label: "Assertions/test" },
+          ],
+          yLabel: "Assertions per test",
+          height: 280,
+          primaryMetric: "assertion_density",
+          primaryColor: "var(--accent-3)",
+          tipFn: (d) => `${d.month}\n${fmt.dec(d.assertion_density ?? 0)} assertions/test`,
+          legendHTML: `<span><span style="color:var(--accent-3)">&#9644;</span> Assertion density</span>`,
+        })
+      ));
+
+      // Mock density over time
+      chartArea.appendChild(section(
+        "Mock density",
+        "Average mock/stub calls per test file. Rising mock density can indicate growing coupling between modules.",
+        timeSeriesChart(data, {
+          metricKeys: [
+            { key: "mock_density", color: "var(--accent-4)", label: "Mocks/file" },
+          ],
+          yLabel: "Mocks per test file",
+          height: 280,
+          primaryMetric: "mock_density",
+          primaryColor: "var(--accent-4)",
+          tipFn: (d) => `${d.month}\n${fmt.dec(d.mock_density ?? 0)} mocks/file`,
+          legendHTML: `<span><span style="color:var(--accent-4)">&#9644;</span> Mock density</span>`,
+        })
+      ));
+    }
+
+    // ── Chapter 7: Did that change actually help? ────────────────────
 
     const hasEvents = data.events && data.events.length > 0;
     const hasEffectSizes = data.effect_sizes && (
@@ -3211,7 +3334,7 @@ async function render() {
       }
     }
 
-    // ── Chapter 7: Is the big picture hiding something? ──────────────
+    // ── Chapter 8: Is the big picture hiding something? ──────────────
 
     const hasGroups = data.groups && data.groups.length > 0;
     const hasWarnings = data.simpsons_paradox_warnings && data.simpsons_paradox_warnings.length > 0;

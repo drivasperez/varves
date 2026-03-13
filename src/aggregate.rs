@@ -22,6 +22,10 @@ const TREND_METRICS: &[&str] = &[
     "avg_imported_by_per_file",
     "total_loc",
     "file_count",
+    "test_to_code_ratio",
+    "test_coverage_breadth",
+    "assertion_density",
+    "mock_density",
 ];
 
 const CI_METRICS: &[&str] = &[
@@ -301,6 +305,50 @@ fn aggregate_month(
         })
         .collect();
 
+    // ── Test metrics ──────────────────────────────────────────────
+    let (test_file_count, test_loc, test_count, test_to_code_ratio,
+         test_coverage_breadth, assertion_density, avg_test_size, mock_density) =
+        if let Some(tfs) = &snap.test_files {
+            let tf_count = tfs.len();
+            let t_loc: usize = tfs.iter().map(|t| t.loc).sum();
+            let t_count: usize = tfs.iter().map(|t| t.test_count).sum();
+            let t_expect: usize = tfs.iter().map(|t| t.expect_count).sum();
+            let t_assert: usize = tfs.iter().map(|t| t.assert_count).sum();
+            let t_mock: usize = tfs.iter().map(|t| t.mock_count).sum();
+
+            let ratio = if total_loc > 0 {
+                round2(t_loc as f64 / total_loc as f64)
+            } else {
+                0.0
+            };
+
+            let source_paths: Vec<String> = files.iter().map(|f| f.file.clone()).collect();
+            let breadth = round2(crate::test_metrics::compute_coverage_breadth(&source_paths, tfs));
+
+            let a_density = if t_count > 0 {
+                round2((t_expect + t_assert) as f64 / t_count as f64)
+            } else {
+                0.0
+            };
+            let avg_size = if t_count > 0 {
+                round2(t_loc as f64 / t_count as f64)
+            } else {
+                0.0
+            };
+            let m_density = if tf_count > 0 {
+                round2(t_mock as f64 / tf_count as f64)
+            } else {
+                0.0
+            };
+
+            (
+                Some(tf_count), Some(t_loc), Some(t_count), Some(ratio),
+                Some(breadth), Some(a_density), Some(avg_size), Some(m_density),
+            )
+        } else {
+            (None, None, None, None, None, None, None, None)
+        };
+
     MonthAggregate {
         month: snap.month.clone(),
         commit: snap.commit.clone(),
@@ -332,6 +380,14 @@ fn aggregate_month(
         leaderboard_departures: Vec::new(),
         rolling_avg: HashMap::new(),
         ci: HashMap::new(),
+        test_file_count,
+        test_loc,
+        test_count,
+        test_to_code_ratio,
+        test_coverage_breadth,
+        assertion_density,
+        avg_test_size,
+        mock_density,
     }
 }
 
@@ -1056,6 +1112,10 @@ fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
         "avg_imported_by_per_file" => m.avg_imported_by_per_file,
         "total_loc" => m.total_loc as f64,
         "file_count" => m.file_count as f64,
+        "test_to_code_ratio" => m.test_to_code_ratio.unwrap_or(0.0),
+        "test_coverage_breadth" => m.test_coverage_breadth.unwrap_or(0.0),
+        "assertion_density" => m.assertion_density.unwrap_or(0.0),
+        "mock_density" => m.mock_density.unwrap_or(0.0),
         _ => 0.0,
     }
 }
@@ -1131,6 +1191,7 @@ mod tests {
             commit: format!("abc{month}"),
             month: month.to_string(),
             error: None,
+            test_files: None,
         }
     }
 
@@ -1359,5 +1420,67 @@ mod tests {
         assert!(result.effect_sizes.first_vs_last.cohens_d > 0.0);
         assert_eq!(result.effect_sizes.first_vs_last.n_before, 3);
         assert_eq!(result.effect_sizes.first_vs_last.n_after, 3);
+    }
+
+    #[test]
+    fn aggregate_test_metrics_computed() {
+        use crate::test_metrics::TestFileMetrics;
+
+        let mut snap = make_snapshot("2024-01", vec![
+            make_file("src/foo.ts", 200, 5, 0),
+            make_file("src/bar.ts", 100, 3, 0),
+        ]);
+        snap.test_files = Some(vec![
+            TestFileMetrics {
+                file: "src/foo.test.ts".into(),
+                loc: 50,
+                blank_lines: 5,
+                test_count: 3,
+                describe_count: 1,
+                expect_count: 6,
+                assert_count: 0,
+                mock_count: 1,
+            },
+            TestFileMetrics {
+                file: "src/bar.test.ts".into(),
+                loc: 30,
+                blank_lines: 2,
+                test_count: 2,
+                describe_count: 1,
+                expect_count: 2,
+                assert_count: 1,
+                mock_count: 0,
+            },
+        ]);
+
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let m = &result.months[0];
+
+        assert_eq!(m.test_file_count, Some(2));
+        assert_eq!(m.test_loc, Some(80));
+        assert_eq!(m.test_count, Some(5));
+        // test_to_code_ratio = 80 / 300 ≈ 0.27
+        let ratio = m.test_to_code_ratio.unwrap();
+        assert!((ratio - 0.27).abs() < 0.01, "expected ~0.27, got {ratio}");
+        // assertion_density = (6 + 2 + 0 + 1) / 5 = 1.8
+        let density = m.assertion_density.unwrap();
+        assert!((density - 1.8).abs() < 0.01, "expected 1.8, got {density}");
+        // avg_test_size = 80 / 5 = 16.0
+        assert_eq!(m.avg_test_size, Some(16.0));
+        // mock_density = 1 / 2 = 0.5
+        assert_eq!(m.mock_density, Some(0.5));
+        // coverage breadth: both foo.ts and bar.ts have test files
+        assert_eq!(m.test_coverage_breadth, Some(1.0));
+    }
+
+    #[test]
+    fn aggregate_without_test_files_has_none() {
+        let snap = make_snapshot("2024-01", vec![
+            make_file("src/a.ts", 100, 5, 0),
+        ]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let m = &result.months[0];
+        assert!(m.test_file_count.is_none());
+        assert!(m.test_to_code_ratio.is_none());
     }
 }
