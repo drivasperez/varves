@@ -33,12 +33,13 @@ pub fn run_snapshot_loop_with_progress(
     config: &SnapshotConfig<'_>,
     mp: Option<&MultiProgress>,
 ) -> Result<Vec<Snapshot>> {
-    let cache_dir = config.cache_dir;
     let excludes = config.excludes;
-    std::fs::create_dir_all(cache_dir)
-        .with_context(|| format!("cannot create cache dir: {}", cache_dir.display()))?;
+    std::fs::create_dir_all(config.cache_dir)
+        .with_context(|| format!("cannot create cache dir: {}", config.cache_dir.display()))?;
 
     let repo_path = config.repo_path.canonicalize()?;
+    let cache_dir = config.cache_dir.canonicalize()
+        .with_context(|| format!("cannot resolve cache dir: {}", config.cache_dir.display()))?;
 
     // Prune stale worktree references (e.g. from a killed previous run).
     let _ = std::process::Command::new("git")
@@ -47,7 +48,7 @@ pub fn run_snapshot_loop_with_progress(
         .output();
 
     // Clean up any leftover worktree directories in cache dir.
-    cleanup_stale_worktrees(&repo_path, cache_dir);
+    cleanup_stale_worktrees(&repo_path, &cache_dir);
 
     let repo = git2::Repository::open(&repo_path).context("cannot open git repository")?;
 
@@ -135,7 +136,7 @@ pub fn run_snapshot_loop_with_progress(
                         results.lock().unwrap().push((idx, s));
                     }
                     Err(e) => {
-                        pb.suspend(|| eprintln!("{ym} — error: {e}"));
+                        pb.suspend(|| eprintln!("{ym} — error: {e:#}"));
                         let error_snap = Snapshot {
                             generated_at: chrono::Utc::now().to_rfc3339(),
                             project_root: String::new(),
@@ -203,7 +204,8 @@ fn process_month(
         commit_short,
         std::process::id()
     ));
-    create_worktree(repo_path, &worktree_dir, &oid.to_string())?;
+    create_worktree(repo_path, &worktree_dir, &oid.to_string())
+        .with_context(|| format!("creating worktree at {}", worktree_dir.display()))?;
 
     // Scan the worktree.
     let scan_result = scan::scan_project(&worktree_dir, excludes);
@@ -211,7 +213,8 @@ fn process_month(
     // Clean up worktree.
     let _ = remove_worktree(repo_path, &worktree_dir);
 
-    let project = scan_result?;
+    let project = scan_result
+        .with_context(|| format!("scanning worktree at {}", worktree_dir.display()))?;
 
     let snap = Snapshot {
         generated_at: project.generated_at,
@@ -458,6 +461,36 @@ mod tests {
 
         assert_eq!(snaps.len(), 1);
         assert_eq!(snaps[0].file_count, 0);
+    }
+
+    /// Regression: when cache_dir is outside the repo (e.g. running varves
+    /// from a different directory), worktrees must still be created and scanned
+    /// correctly. Previously the relative cache path was resolved against the
+    /// repo's cwd in git-worktree-add but against the process cwd in scan.
+    #[test]
+    fn snapshot_loop_cache_dir_outside_repo() {
+        let (_repo_tmp, repo_path) = setup_test_repo_with_commits();
+        let cache_tmp = TempDir::new().unwrap();
+        let cache_dir = cache_tmp.path().join("cache");
+
+        let since = YearMonth::parse("2024-01").unwrap();
+        let until = YearMonth::parse("2024-01").unwrap();
+
+        let snaps = run_snapshot_loop(&SnapshotConfig {
+            repo_path: &repo_path,
+            branch: "main",
+            since: &since,
+            until: &until,
+            excludes: &[],
+            cache_dir: &cache_dir,
+            parallelism: 1,
+        })
+        .unwrap();
+
+        assert_eq!(snaps.len(), 1);
+        assert_eq!(snaps[0].month, "2024-01");
+        assert!(snaps[0].file_count > 0, "expected files but got {}", snaps[0].file_count);
+        assert!(snaps[0].error.is_none());
     }
 
     #[test]
