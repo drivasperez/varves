@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use indicatif::MultiProgress;
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 
 use crate::aggregate;
 use crate::churn;
@@ -63,15 +63,30 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
 
     // 1. Snapshot loop + churn in parallel.
     //    Churn only reads git history; snapshots use worktrees. Independent.
-    //    A shared MultiProgress keeps their progress bars from clobbering each other.
+    //    Pre-create two progress bars at fixed positions so they don't jump.
     let mp = MultiProgress::new();
+    let bar_style = ProgressStyle::with_template(
+        "{bar:40.cyan/dim} {pos}/{len}  {msg}  [{elapsed_precise}]",
+    )
+    .unwrap()
+    .progress_chars("━╸─");
+
+    let snap_pb = mp.add(
+        ProgressBar::new(0)
+            .with_style(bar_style.clone())
+            .with_message("snap  starting…"),
+    );
+    let churn_pb = mp.add(
+        ProgressBar::new(0)
+            .with_style(bar_style)
+            .with_message("churn starting…"),
+    );
 
     let churn_repo = repo_path.clone();
     let churn_branch = branch.to_string();
     let churn_since = since_ym.to_string();
     let churn_until = until_ym.to_string();
     let churn_excludes = excludes.to_vec();
-    let churn_mp = mp.clone();
     let churn_cache_dir = config.cache_dir.to_path_buf();
 
     let churn_handle = std::thread::spawn(move || {
@@ -82,7 +97,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
             &churn_since,
             &churn_until,
             &churn_excludes,
-            Some(&churn_mp),
+            Some(churn_pb),
             Some(&churn_cache_dir),
         );
         (result, start.elapsed())
@@ -99,7 +114,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
             cache_dir: config.cache_dir,
             parallelism: config.parallelism,
         },
-        Some(&mp),
+        Some(snap_pb),
     )?;
     eprintln!(
         "Snapshots: {} months in {:.1}s",

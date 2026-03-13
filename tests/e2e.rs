@@ -375,6 +375,9 @@ fn every_file_has_all_metric_fields() {
         assert!(file["ts_expect_error_count"].is_number(), "missing ts_expect_error_count");
         assert!(file["type_cast_count"].is_number(), "missing type_cast_count");
         assert!(file["non_null_assertion_count"].is_number(), "missing non_null_assertion_count");
+        assert!(file["function_locs"].is_array(), "missing function_locs");
+        assert!(file["export_count"].is_number(), "missing export_count");
+        assert!(file["in_cycle"].is_boolean(), "missing in_cycle");
     }
 }
 
@@ -539,4 +542,40 @@ fn external_imports_detected() {
     assert!(imports.contains(&"lodash"));
     assert!(imports.contains(&"path"));
     assert!(imports.contains(&"./utils/greet"));
+}
+
+#[test]
+fn export_count_present() {
+    let json = run_json();
+    let exports_heavy = get_file(&json, "exports_heavy.ts");
+    // 4 named exports + 1 default export = 5
+    assert_eq!(exports_heavy["export_count"].as_u64().unwrap(), 5);
+}
+
+#[test]
+fn cycle_detection() {
+    let json = run_json();
+    let cycle_a = get_file(&json, "cycle_a.ts");
+    let cycle_b = get_file(&json, "cycle_b.ts");
+    assert!(cycle_a["in_cycle"].as_bool().unwrap());
+    assert!(cycle_b["in_cycle"].as_bool().unwrap());
+
+    // The cycles array should contain the cycle group.
+    let cycles = json["cycles"].as_array().unwrap();
+    assert!(!cycles.is_empty());
+
+    let cycle_files: Vec<&str> = cycles
+        .iter()
+        .flat_map(|c| c["files"].as_array().unwrap())
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(cycle_files.iter().any(|f| f.contains("cycle_a.ts")));
+    assert!(cycle_files.iter().any(|f| f.contains("cycle_b.ts")));
+}
+
+#[test]
+fn non_cyclic_files_not_in_cycle() {
+    let json = run_json();
+    let utils = get_file(&json, "utils/greet.ts");
+    assert!(!utils["in_cycle"].as_bool().unwrap());
 }

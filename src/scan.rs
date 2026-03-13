@@ -43,6 +43,9 @@ pub fn scan_project(root: &Path, excludes: &[String]) -> Result<ProjectMetrics> 
     let known_files: HashSet<String> = file_metrics.iter().map(|f| f.file.clone()).collect();
     import_graph::resolve_import_graph(&mut file_metrics, &known_files);
 
+    // Detect circular dependencies.
+    let cycles = import_graph::detect_cycles(&mut file_metrics);
+
     // Sort by file path for deterministic output.
     file_metrics.sort_by(|a, b| a.file.cmp(&b.file));
 
@@ -52,6 +55,7 @@ pub fn scan_project(root: &Path, excludes: &[String]) -> Result<ProjectMetrics> 
         file_count: file_metrics.len(),
         files: file_metrics,
         test_files: None,
+        cycles,
     })
 }
 

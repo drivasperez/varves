@@ -100,6 +100,7 @@ pub fn compute_file_metrics(rel_path: &Path, source: &str) -> Option<RawFileMetr
         type_cast_count: counter.type_cast_count,
         non_null_assertion_count: counter.non_null_assertion_count,
         function_locs: counter.function_locs,
+        export_count: counter.export_count,
     })
 }
 
@@ -120,6 +121,7 @@ struct MetricCounter<'s> {
     type_cast_count: usize,
     non_null_assertion_count: usize,
     function_locs: Vec<usize>,
+    export_count: usize,
     source: &'s str,
     /// Set when inside a method definition to avoid double-counting
     /// (MethodDefinition contains a Function node).
@@ -135,6 +137,7 @@ impl<'s> MetricCounter<'s> {
             type_cast_count: 0,
             non_null_assertion_count: 0,
             function_locs: Vec::new(),
+            export_count: 0,
             source,
             in_method: false,
         }
@@ -188,6 +191,21 @@ impl<'a, 's> Visit<'a> for MetricCounter<'s> {
     fn visit_import_declaration(&mut self, it: &ImportDeclaration<'a>) {
         self.imports.push(it.source.value.to_string());
         walk::walk_import_declaration(self, it);
+    }
+
+    fn visit_export_named_declaration(&mut self, it: &ExportNamedDeclaration<'a>) {
+        self.export_count += 1;
+        walk::walk_export_named_declaration(self, it);
+    }
+
+    fn visit_export_default_declaration(&mut self, it: &ExportDefaultDeclaration<'a>) {
+        self.export_count += 1;
+        walk::walk_export_default_declaration(self, it);
+    }
+
+    fn visit_export_all_declaration(&mut self, it: &ExportAllDeclaration<'a>) {
+        self.export_count += 1;
+        walk::walk_export_all_declaration(self, it);
     }
 
     fn visit_ts_as_expression(&mut self, it: &TSAsExpression<'a>) {
@@ -356,5 +374,29 @@ mod tests {
     fn function_locs_empty_file() {
         let m = metrics_for("const x = 1;\n");
         assert!(m.function_locs.is_empty());
+    }
+
+    #[test]
+    fn export_count_named() {
+        let m = metrics_for("export const a = 1;\nexport function b() {}\n");
+        assert_eq!(m.export_count, 2);
+    }
+
+    #[test]
+    fn export_count_default() {
+        let m = metrics_for("export default function main() {}\n");
+        assert_eq!(m.export_count, 1);
+    }
+
+    #[test]
+    fn export_count_all() {
+        let m = metrics_for("export * from './other';\n");
+        assert_eq!(m.export_count, 1);
+    }
+
+    #[test]
+    fn export_count_none() {
+        let m = metrics_for("const x = 1;\n");
+        assert_eq!(m.export_count, 0);
     }
 }

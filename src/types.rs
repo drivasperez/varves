@@ -37,6 +37,10 @@ pub struct FileMetrics {
     pub non_null_assertion_count: usize,
     /// LOC of each function in the file (one entry per function).
     pub function_locs: Vec<usize>,
+    /// Count of export declarations.
+    pub export_count: usize,
+    /// Whether this file is part of a circular dependency.
+    pub in_cycle: bool,
 }
 
 /// Top-level project metrics output.
@@ -53,6 +57,8 @@ pub struct ProjectMetrics {
     /// Test file metrics (if test scanning is enabled).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_files: Option<Vec<TestFileMetrics>>,
+    /// Circular dependency groups detected in the import graph.
+    pub cycles: Vec<CycleGroup>,
 }
 
 /// Intermediate per-file data before import graph resolution.
@@ -74,6 +80,8 @@ pub struct RawFileMetrics {
     pub non_null_assertion_count: usize,
     /// LOC of each function in the file (one entry per function).
     pub function_locs: Vec<usize>,
+    /// Count of export declarations.
+    pub export_count: usize,
 }
 
 /// Churn metrics for a single file within one monthly interval.
@@ -138,6 +146,8 @@ pub struct Snapshot {
     /// Test file metrics (populated since v0.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_files: Option<Vec<TestFileMetrics>>,
+    /// Circular dependency groups.
+    pub cycles: Vec<CycleGroup>,
 }
 
 // ── Event annotations ───────────────────────────────────────────────
@@ -190,6 +200,7 @@ pub struct MonthAggregate {
     pub complexity_p90: f64,
     pub complexity_p99: f64,
     pub complexity_mean: f64,
+    pub complexity_skewness: f64,
 
     pub avg_imports_per_file: f64,
     pub avg_imported_by_per_file: f64,
@@ -240,6 +251,15 @@ pub struct MonthAggregate {
     pub stale_complex_count: usize,
     pub median_file_age_months: f64,
     pub p90_file_age_months: f64,
+
+    // ── Export / API surface ────────────────────────────────────────
+    pub total_exports: usize,
+    pub exports_per_file: f64,
+
+    // ── Circular dependencies ───────────────────────────────────────
+    pub cycle_count: usize,
+    pub files_in_cycles: usize,
+    pub top_cycles: Vec<CycleGroup>,
 
     // ── Test metrics (all Option for backwards compatibility) ────────
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -301,6 +321,12 @@ pub struct CouplingEntry {
     pub fan_in: usize,
     pub fan_out: usize,
     pub loc: usize,
+}
+
+/// A group of files forming a circular dependency (strongly connected component).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CycleGroup {
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,6 +423,7 @@ pub struct GroupMonthAggregate {
     pub complexity_median: f64,
     pub complexity_p90: f64,
     pub complexity_mean: f64,
+    pub complexity_skewness: f64,
     pub any_per_kloc: f64,
     pub avg_imports_per_file: f64,
 }
@@ -427,6 +454,8 @@ impl RawFileMetrics {
             type_cast_count: self.type_cast_count,
             non_null_assertion_count: self.non_null_assertion_count,
             function_locs: self.function_locs,
+            export_count: self.export_count,
+            in_cycle: false, // Set later by cycle detection pass.
         }
     }
 }

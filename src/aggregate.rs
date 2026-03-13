@@ -37,6 +37,10 @@ const TREND_METRICS: &[&str] = &[
     "distinct_external_deps",
     "stale_complex_count",
     "median_file_age_months",
+    "total_exports",
+    "exports_per_file",
+    "cycle_count",
+    "files_in_cycles",
 ];
 
 const CI_METRICS: &[&str] = &[
@@ -203,6 +207,7 @@ fn aggregate_month(
     let complexity_p90 = round2(percentile(&complexities, 90.0));
     let complexity_p99 = round2(percentile(&complexities, 99.0));
     let complexity_mean = round2(mean(&complexities));
+    let complexity_skewness = round2(stats::pearson_skewness(&complexities, &complexities));
 
     // Import stats.
     let total_imports: usize = files.iter().map(|f| f.imports.len()).sum();
@@ -413,6 +418,21 @@ fn aggregate_month(
     }
     let distinct_external_deps = external_deps.len();
 
+    // ── Export / API surface ──────────────────────────────────────
+    let total_exports: usize = files.iter().map(|f| f.export_count).sum();
+    let exports_per_file = if file_count > 0 {
+        round2(total_exports as f64 / file_count as f64)
+    } else {
+        0.0
+    };
+
+    // ── Circular dependencies ──────────────────────────────────────
+    let cycle_count = snap.cycles.len();
+    let files_in_cycles = files.iter().filter(|f| f.in_cycle).count();
+    let mut top_cycles: Vec<CycleGroup> = snap.cycles.clone();
+    top_cycles.sort_by(|a, b| b.files.len().cmp(&a.files.len()));
+    top_cycles.truncate(10);
+
     // ── Test metrics ──────────────────────────────────────────────
     let (test_file_count, test_loc, test_count, test_to_code_ratio,
          test_coverage_breadth, assertion_density, avg_test_size, mock_density) =
@@ -470,6 +490,7 @@ fn aggregate_month(
         complexity_p90,
         complexity_p99,
         complexity_mean,
+        complexity_skewness,
         avg_imports_per_file,
         avg_imported_by_per_file,
         new_files,
@@ -496,6 +517,11 @@ fn aggregate_month(
         fn_loc_p90,
         distinct_external_deps,
         external_dep_count,
+        total_exports,
+        exports_per_file,
+        cycle_count,
+        files_in_cycles,
+        top_cycles,
         // Code age: computed in post-pass by compute_code_age().
         stale_files: Vec::new(),
         stale_complex_count: 0,
@@ -1219,6 +1245,7 @@ fn compute_groups(
                 complexity_median: round2(median(&complexities)),
                 complexity_p90: round2(percentile(&complexities, 90.0)),
                 complexity_mean: round2(mean(&complexities)),
+                complexity_skewness: round2(stats::pearson_skewness(&complexities, &complexities)),
                 any_per_kloc: if total_loc > 0 {
                     round2((total_any as f64 / total_loc as f64) * 1000.0)
                 } else {
@@ -1250,6 +1277,7 @@ fn compute_groups(
                     complexity_median: 0.0,
                     complexity_p90: 0.0,
                     complexity_mean: 0.0,
+                    complexity_skewness: 0.0,
                     any_per_kloc: 0.0,
                     avg_imports_per_file: 0.0,
                 });
@@ -1349,6 +1377,7 @@ fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
         "complexity_p90" => m.complexity_p90,
         "complexity_p99" => m.complexity_p99,
         "complexity_mean" => m.complexity_mean,
+        "complexity_skewness" => m.complexity_skewness,
         "any_per_kloc" => m.any_per_kloc,
         "avg_imports_per_file" => m.avg_imports_per_file,
         "avg_imported_by_per_file" => m.avg_imported_by_per_file,
@@ -1369,6 +1398,10 @@ fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
         "distinct_external_deps" => m.distinct_external_deps as f64,
         "stale_complex_count" => m.stale_complex_count as f64,
         "median_file_age_months" => m.median_file_age_months,
+        "total_exports" => m.total_exports as f64,
+        "exports_per_file" => m.exports_per_file,
+        "cycle_count" => m.cycle_count as f64,
+        "files_in_cycles" => m.files_in_cycles as f64,
         _ => 0.0,
     }
 }
@@ -1445,6 +1478,7 @@ mod tests {
             month: month.to_string(),
             error: None,
             test_files: None,
+            cycles: Vec::new(),
         }
     }
 
@@ -1465,6 +1499,8 @@ mod tests {
             type_cast_count: 0,
             non_null_assertion_count: 0,
             function_locs: if complexity > 0 { vec![10] } else { vec![] },
+            export_count: 0,
+            in_cycle: false,
         }
     }
 
@@ -1945,5 +1981,31 @@ mod tests {
         let result = aggregate_all(&[snap], None, &[], 1).unwrap();
         assert_eq!(result.months[0].median_file_age_months, 0.0);
         assert!(result.months[0].stale_files.is_empty());
+    }
+
+    #[test]
+    fn export_aggregation() {
+        let mut f1 = make_file("a.ts", 100, 5, 0);
+        f1.export_count = 3;
+        let mut f2 = make_file("b.ts", 200, 10, 0);
+        f2.export_count = 7;
+        let snap = make_snapshot("2024-01", vec![f1, f2]);
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        assert_eq!(result.months[0].total_exports, 10);
+        assert_eq!(result.months[0].exports_per_file, 5.0);
+    }
+
+    #[test]
+    fn cycle_aggregation() {
+        let mut f1 = make_file("a.ts", 100, 5, 0);
+        f1.in_cycle = true;
+        let mut f2 = make_file("b.ts", 200, 10, 0);
+        f2.in_cycle = true;
+        let mut snap = make_snapshot("2024-01", vec![f1, f2]);
+        snap.cycles = vec![CycleGroup { files: vec!["a.ts".into(), "b.ts".into()] }];
+        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        assert_eq!(result.months[0].cycle_count, 1);
+        assert_eq!(result.months[0].files_in_cycles, 2);
+        assert_eq!(result.months[0].top_cycles.len(), 1);
     }
 }

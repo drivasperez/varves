@@ -346,6 +346,57 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Data tables (orphans, cycles, etc.)                                 */
+  /* ------------------------------------------------------------------ */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+  .data-table th {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 2px solid #ffffff20;
+    color: var(--fg-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid #ffffff10;
+    vertical-align: top;
+  }
+  .data-table tr:hover td {
+    background: var(--bg-card-hover);
+  }
+  .data-table td.numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .cycle-size-cell {
+    width: 4rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .cycle-bar {
+    display: block;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent-5);
+    opacity: 0.6;
+    margin-top: 0.3rem;
+  }
+  .cycle-files {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.6;
+  }
+
   /* Hotspots table                                                      */
   /* ------------------------------------------------------------------ */
   .hotspot-table {
@@ -1689,6 +1740,8 @@ function renderStats(data) {
     ${last.unsafe_type_ops_per_kloc != null ? `<div class="stat-card"><div class="label">Unsafe ops / kLOC</div><div class="value">${fmt.dec(last.unsafe_type_ops_per_kloc)}</div><div class="delta">casts, !., @ts-ignore</div></div>` : ""}
     ${last.fn_loc_median != null ? `<div class="stat-card"><div class="label">Fn size (median)</div><div class="value">${fmt.num(last.fn_loc_median)}</div><div class="delta">lines per function</div></div>` : ""}
     ${last.distinct_external_deps != null && last.distinct_external_deps > 0 ? `<div class="stat-card"><div class="label">External deps</div><div class="value">${fmt.num(last.distinct_external_deps)}</div><div class="delta">npm packages</div></div>` : ""}
+    ${last.cycle_count != null && last.cycle_count > 0 ? `<div class="stat-card"><div class="label">Dep cycles</div><div class="value">${fmt.num(last.cycle_count)}</div><div class="delta">${fmt.num(last.files_in_cycles)} files</div></div>` : ""}
+    ${last.total_exports != null ? `<div class="stat-card"><div class="label">Exports</div><div class="value">${fmt.num(last.total_exports)}</div><div class="delta">${fmt.dec(last.exports_per_file)} per file</div></div>` : ""}
   `;
   return html;
 }
@@ -1872,6 +1925,10 @@ function chartDistributions(data) {
     }
   }
 
+  // Build a lookup from month label to month data for median/mean lines
+  const monthByLabel = {};
+  for (const m of (data.months || [])) monthByLabel[m.month] = m;
+
   for (const key of distKeys) {
     const bins = data.distributions[key];
     // Trim bins beyond the cap for cleaner display
@@ -1882,9 +1939,19 @@ function chartDistributions(data) {
     item.className = "dist-item";
 
     const total = bins.reduce((s, b) => s + b.count, 0);
+    const monthData = monthByLabel[key];
     const title = document.createElement("h3");
     title.textContent = `${key} (${total.toLocaleString()} files)`;
     item.appendChild(title);
+
+    if (monthData && monthData.complexity_skewness != null && total > 0) {
+      const skew = monthData.complexity_skewness;
+      const skewLabel = skew > 0.5 ? "right-skewed" : skew < -0.5 ? "left-skewed" : "symmetric";
+      const sub = document.createElement("div");
+      sub.style.cssText = "font-size:0.72rem;color:var(--fg-muted);margin-top:-0.2rem;margin-bottom:0.3rem";
+      sub.textContent = `skewness: ${skew.toFixed(2)} (${skewLabel})`;
+      item.appendChild(sub);
+    }
 
     if (total === 0) {
       const note = document.createElement("div");
@@ -1892,6 +1959,19 @@ function chartDistributions(data) {
       note.textContent = "No files with functions in this snapshot";
       item.appendChild(note);
     } else {
+      const ruleMarks = [];
+      if (monthData) {
+        if (monthData.complexity_median != null) {
+          ruleMarks.push(Plot.ruleX([monthData.complexity_median], {
+            stroke: "var(--accent-2)", strokeWidth: 1, strokeDasharray: "6,3",
+          }));
+        }
+        if (monthData.complexity_mean != null) {
+          ruleMarks.push(Plot.ruleX([monthData.complexity_mean], {
+            stroke: "var(--accent-3)", strokeWidth: 1, strokeDasharray: "2,3",
+          }));
+        }
+      }
       item.appendChild(Plot.plot({
         ...darkTheme(),
         width: 260,
@@ -1904,6 +1984,7 @@ function chartDistributions(data) {
             fill: "var(--accent-4)", fillOpacity: 0.7,
             title: (d) => `${d.bin_start}\u2013${d.bin_end}: ${d.count} files`,
           }),
+          ...ruleMarks,
         ],
       }));
     }
@@ -3078,7 +3159,7 @@ async function render() {
       "Complexity distribution",
       "Histograms of per-file max complexity at selected snapshots. Most files are simple; the interesting question is how long the right tail is and whether it\u2019s growing.",
       chartDistributions(data),
-      "<strong>Median vs. mean.</strong> The median is the midpoint: half the files are above, half below. The mean is pulled toward outliers. When they diverge, a few extreme files are dragging the average up. The P90 tells you what the worst 10% look like. Together, these three numbers describe the shape without needing the full histogram."
+      "<span style='color:var(--accent-2)'>┄┄</span> median &nbsp; <span style='color:var(--accent-3)'>┈┈</span> mean"
     ));
 
     // ── Chapter 4: What is changing, and how fast? ───────────────────
@@ -3377,7 +3458,7 @@ async function render() {
               table.className = "data-table";
               table.innerHTML = `<thead><tr><th>File</th><th>LOC</th><th>Complexity</th></tr></thead><tbody>${
                 orphans.map(o =>
-                  `<tr><td>${o.file}</td><td>${fmt.num(o.loc)}</td><td>${o.max_cognitive_complexity}</td></tr>`
+                  `<tr><td style="font-family:var(--font-mono);font-size:0.75rem">${o.file}</td><td class="numeric">${fmt.num(o.loc)}</td><td class="numeric">${o.max_cognitive_complexity}</td></tr>`
                 ).join("")
               }</tbody>`;
               wrapper.appendChild(table);
@@ -3440,7 +3521,7 @@ async function render() {
                   }),
                   Plot.text(
                     files.slice(0, 5),
-                    { x: "fan_out", y: "fan_in", text: d => d.file.split("/").pop(), dy: -12, fill: "var(--fg)", fontSize: 10 }
+                    { x: "fan_out", y: "fan_in", text: d => d.file.split("/").pop(), dx: 8, textAnchor: "start", fill: "var(--fg)", fontSize: 10 }
                   ),
                 ],
               });
@@ -3593,6 +3674,80 @@ async function render() {
             }
             return wrapper;
           })()
+        ));
+      }
+
+      // Circular dependencies
+      if (last.cycle_count != null && last.cycle_count > 0) {
+        chartArea.appendChild(section(
+          "Circular dependencies",
+          "Groups of files that import each other in a cycle. Circular dependencies make refactoring harder, slow down builds, and obscure the dependency graph.",
+          (() => {
+            const wrapper = document.createElement("div");
+
+            wrapper.appendChild(timeSeriesChart(data, {
+              metricKeys: [
+                { key: "cycle_count", color: "var(--accent-5)", label: "Cycle groups" },
+                { key: "files_in_cycles", color: "var(--accent-3)", label: "Files in cycles", dasharray: "6,3" },
+              ],
+              yLabel: "Count",
+              height: 280,
+              primaryMetric: "cycle_count",
+              primaryColor: "var(--accent-5)",
+              tipFn: (d) => `${d.month}\n${fmt.num(d.cycle_count)} cycle groups\n${fmt.num(d.files_in_cycles)} files in cycles`,
+              legendHTML: `<span><span style="color:var(--accent-5)">&#9644;</span> Cycle groups</span><span><span style="color:var(--accent-3)">&#8212;</span> Files in cycles</span>`,
+            }));
+
+            // Table of current cycle groups
+            if (last.top_cycles && last.top_cycles.length > 0) {
+              const tbl = document.createElement("table");
+              tbl.className = "data-table";
+              const PREVIEW_LIMIT = 8;
+              const maxCycleSize = Math.max(...last.top_cycles.map(c => c.files.length));
+              tbl.innerHTML = `<thead><tr><th style="width:7rem">Size</th><th>Files in cycle</th></tr></thead><tbody>${
+                last.top_cycles.map((c, i) => {
+                  const names = c.files.map(f => f.split("/").pop());
+                  const barW = Math.round((c.files.length / maxCycleSize) * 60);
+                  const sizeCell = `<td class="cycle-size-cell">${c.files.length} files<span class="cycle-bar" style="width:${barW}px"></span></td>`;
+                  const preview = names.slice(0, PREVIEW_LIMIT).join(", ");
+                  const remaining = names.length - PREVIEW_LIMIT;
+                  if (remaining <= 0) {
+                    return `<tr>${sizeCell}<td class="cycle-files">${preview}</td></tr>`;
+                  }
+                  return `<tr>${sizeCell}<td class="cycle-files">${preview}, <a href="#" data-cycle="${i}" style="color:var(--accent-1);cursor:pointer">+${remaining} more</a><span id="cycle-full-${i}" style="display:none">, ${names.slice(PREVIEW_LIMIT).join(", ")}</span></td></tr>`;
+                }).join("")
+              }</tbody>`;
+              tbl.addEventListener("click", (e) => {
+                const link = e.target.closest("[data-cycle]");
+                if (!link) return;
+                e.preventDefault();
+                const span = tbl.querySelector(`#cycle-full-${link.dataset.cycle}`);
+                if (span) { span.style.display = "inline"; link.remove(); }
+              });
+              wrapper.appendChild(tbl);
+            }
+            return wrapper;
+          })()
+        ));
+      }
+
+      // API surface area
+      if (last.total_exports != null) {
+        chartArea.appendChild(section(
+          "API surface area",
+          "Total export declarations across the codebase. A growing export count may signal over-exposed internals or an expanding public API surface.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "total_exports", color: "var(--accent-1)", label: "Total exports" },
+              { key: "exports_per_file", color: "var(--accent-2)", label: "Exports per file", dasharray: "6,3" },
+            ],
+            yLabel: "Count / ratio",
+            height: 280,
+            primaryMetric: "total_exports",
+            primaryColor: "var(--accent-1)",
+            tipFn: (d) => `${d.month}\n${fmt.num(d.total_exports)} exports\n${fmt.dec(d.exports_per_file)} per file`,
+            legendHTML: `<span><span style="color:var(--accent-1)">&#9644;</span> Total exports</span><span><span style="color:var(--accent-2)">&#8212;</span> Exports per file</span>`,
+          })
         ));
       }
     }

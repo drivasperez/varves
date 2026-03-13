@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::git_utils::YearMonth;
 use crate::scan;
@@ -28,10 +28,10 @@ pub fn run_snapshot_loop(config: &SnapshotConfig<'_>) -> Result<Vec<Snapshot>> {
     run_snapshot_loop_with_progress(config, None)
 }
 
-/// Run the snapshot loop, optionally registering progress bars on a `MultiProgress`.
+/// Run the snapshot loop with an optional pre-created progress bar.
 pub fn run_snapshot_loop_with_progress(
     config: &SnapshotConfig<'_>,
-    mp: Option<&MultiProgress>,
+    pb: Option<ProgressBar>,
 ) -> Result<Vec<Snapshot>> {
     let excludes = config.excludes;
     std::fs::create_dir_all(config.cache_dir)
@@ -55,47 +55,25 @@ pub fn run_snapshot_loop_with_progress(
     let months = config.since.range_to(config.until);
     let total = months.len();
 
-    // Resolve commits for each month.
-    let resolve_pb = {
-        let pb = ProgressBar::new_spinner()
-            .with_style(
-                ProgressStyle::with_template("{spinner:.cyan} {msg}")
-                    .unwrap()
-                    .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]),
-            )
-            .with_message("Resolving commits…");
-        match mp {
-            Some(m) => m.add(pb),
-            None => pb,
-        }
-    };
-    resolve_pb.enable_steady_tick(std::time::Duration::from_millis(80));
-
-    let month_commits: Vec<(YearMonth, Option<git2::Oid>)> = months
-        .iter()
-        .map(|ym| {
-            let oid = crate::git_utils::resolve_commit_at_month(&repo, config.branch, ym)
-                .unwrap_or(None);
-            (*ym, oid)
-        })
-        .collect();
-    resolve_pb.finish_and_clear();
-
-    let pb = {
-        let pb = ProgressBar::new(total as u64)
+    let pb = pb.unwrap_or_else(|| {
+        ProgressBar::new(total as u64)
             .with_style(
                 ProgressStyle::with_template(
-                    "{bar:40.cyan/dim} {pos}/{len} months  {prefix}{msg}  [{elapsed_precise}]",
+                    "{bar:40.cyan/dim} {pos}/{len}  {msg}  [{elapsed_precise}]",
                 )
                 .unwrap()
                 .progress_chars("━╸─"),
             )
-            .with_prefix("snap ");
-        match mp {
-            Some(m) => m.add(pb),
-            None => pb,
-        }
-    };
+    });
+    pb.set_length(total as u64);
+    pb.set_position(0);
+
+    // Resolve commits for all months in a single revwalk.
+    pb.set_message("snap  resolving commits…");
+    pb.enable_steady_tick(std::time::Duration::from_millis(80));
+
+    let month_commits = crate::git_utils::resolve_commits_bulk(&repo, config.branch, &months)?;
+    pb.disable_steady_tick();
 
     // Process months with bounded parallelism.
     let results: Arc<Mutex<Vec<(usize, Snapshot)>>> = Arc::new(Mutex::new(Vec::<(usize, Snapshot)>::new()));
@@ -120,7 +98,7 @@ pub fn run_snapshot_loop_with_progress(
             scope.spawn(move || {
                 let _permit = sem.acquire();
 
-                pb.set_message(ym.to_string());
+                pb.set_message(format!("snap  {ym}"));
 
                 let snap = process_month(
                     &repo_path,
@@ -146,6 +124,7 @@ pub fn run_snapshot_loop_with_progress(
                             month: ym.to_string(),
                             error: Some(e.to_string()),
                             test_files: None,
+                            cycles: Vec::new(),
                         };
                         results.lock().unwrap().push((idx, error_snap));
                     }
@@ -155,7 +134,7 @@ pub fn run_snapshot_loop_with_progress(
         }
     });
     let pb = Arc::try_unwrap(pb_arc).unwrap();
-    pb.finish_with_message("done");
+    pb.finish_with_message("snap  done");
 
     // Sort by index and return.
     let mut results = Arc::try_unwrap(results).unwrap().into_inner().unwrap();
@@ -183,6 +162,7 @@ fn process_month(
                 month: ym.to_string(),
                 error: None,
                 test_files: None,
+                cycles: Vec::new(),
             });
         }
     };
@@ -197,7 +177,7 @@ fn process_month(
 
         // Re-scan test files if the cached snapshot predates test metrics.
         if snap.test_files.is_none() && snap.error.is_none() && !snap.commit.is_empty() {
-            pb.set_message(format!("{ym} backfilling tests"));
+            pb.set_message(format!("snap  {ym} backfilling tests"));
 
             let worktree_dir = cache_dir.join(format!(
                 "worktree-{}-{}-{}",
@@ -218,7 +198,7 @@ fn process_month(
         return Ok(snap);
     }
 
-    pb.set_message(format!("{ym} scanning {commit_short}"));
+    pb.set_message(format!("snap  {ym} scanning {commit_short}"));
 
     // Create a temporary worktree with PID suffix to avoid collisions between concurrent runs.
     let worktree_dir = cache_dir.join(format!(
@@ -250,6 +230,7 @@ fn process_month(
         month: ym.to_string(),
         error: None,
         test_files: Some(test_files),
+        cycles: project.cycles,
     };
 
     // Write to cache.

@@ -53,9 +53,18 @@ pub fn variance(values: &[f64]) -> f64 {
 }
 
 /// Sample standard deviation.
-#[allow(dead_code)]
 pub fn stddev(values: &[f64]) -> f64 {
     variance(values).sqrt()
+}
+
+/// Pearson's second skewness coefficient: 3(mean − median) / stddev.
+/// Returns 0.0 if stddev is zero or fewer than 2 values.
+pub fn pearson_skewness(values: &[f64], sorted: &[f64]) -> f64 {
+    let sd = stddev(values);
+    if sd == 0.0 || values.len() < 2 {
+        return 0.0;
+    }
+    3.0 * (mean(values) - median(sorted)) / sd
 }
 
 // ── Histogram ───────────────────────────────────────────────────────
@@ -417,6 +426,38 @@ mod tests {
         let data = vec![2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0];
         let sd = stddev(&data);
         assert!(approx_eq(sd, 4.571428571_f64.sqrt(), 1e-6));
+    }
+
+    // ── Pearson skewness ─────────────────────────────────────────────
+
+    #[test]
+    fn pearson_skewness_symmetric() {
+        // Symmetric data → skewness ≈ 0
+        let data = vec![1.0, 2.0, 3.0, 4.0, 5.0];
+        let mut sorted = data.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!(approx_eq(pearson_skewness(&data, &sorted), 0.0, 1e-10));
+    }
+
+    #[test]
+    fn pearson_skewness_right_skewed() {
+        // Right-skewed: mean > median → positive skewness
+        let data = vec![1.0, 1.0, 1.0, 1.0, 1.0, 10.0];
+        let mut sorted = data.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        // mean = 2.5, median = 1.0, sd > 0 → positive
+        assert!(pearson_skewness(&data, &sorted) > 0.0);
+    }
+
+    #[test]
+    fn pearson_skewness_zero_stddev() {
+        let data = vec![5.0, 5.0, 5.0];
+        assert_eq!(pearson_skewness(&data, &data), 0.0);
+    }
+
+    #[test]
+    fn pearson_skewness_too_few() {
+        assert_eq!(pearson_skewness(&[1.0], &[1.0]), 0.0);
     }
 
     // ── Histogram ───────────────────────────────────────────────────

@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::types::FileMetrics;
+use crate::types::{CycleGroup, FileMetrics};
 
 /// Resolve relative imports across all files and populate `imported_by` fields.
 ///
@@ -47,6 +47,113 @@ pub fn resolve_import_graph(files: &mut [FileMetrics], known_files: &HashSet<Str
             file.imported_by = importers;
         }
     }
+}
+
+/// Detect circular dependencies using Tarjan's SCC algorithm.
+///
+/// Returns groups of files that form cycles (strongly connected components
+/// of size >= 2). Also sets `in_cycle = true` on each file that participates
+/// in at least one cycle.
+pub fn detect_cycles(files: &mut [FileMetrics]) -> Vec<CycleGroup> {
+    // Build adjacency list from resolved imports.
+    let file_to_idx: HashMap<&str, usize> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.file.as_str(), i))
+        .collect();
+
+    let n = files.len();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    // Build edges from imported_by: if A.file ∈ B.imported_by, then A→B.
+    for (target_idx, file) in files.iter().enumerate() {
+        for importer in &file.imported_by {
+            if let Some(&source_idx) = file_to_idx.get(importer.as_str()) {
+                adj[source_idx].push(target_idx);
+            }
+        }
+    }
+
+    // Tarjan's SCC.
+    let sccs = tarjan_scc(n, &adj);
+
+    // Filter to SCCs of size >= 2 (actual cycles).
+    let mut cycles = Vec::new();
+    for scc in sccs {
+        if scc.len() >= 2 {
+            let mut group_files: Vec<String> = scc
+                .iter()
+                .map(|&i| files[i].file.clone())
+                .collect();
+            group_files.sort();
+            for &i in &scc {
+                files[i].in_cycle = true;
+            }
+            cycles.push(CycleGroup { files: group_files });
+        }
+    }
+
+    cycles
+}
+
+/// Tarjan's strongly connected components algorithm.
+///
+/// Returns SCCs in reverse topological order.
+fn tarjan_scc(n: usize, adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    struct State {
+        index_counter: usize,
+        stack: Vec<usize>,
+        on_stack: Vec<bool>,
+        index: Vec<Option<usize>>,
+        lowlink: Vec<usize>,
+        result: Vec<Vec<usize>>,
+    }
+
+    fn strongconnect(v: usize, adj: &[Vec<usize>], state: &mut State) {
+        state.index[v] = Some(state.index_counter);
+        state.lowlink[v] = state.index_counter;
+        state.index_counter += 1;
+        state.stack.push(v);
+        state.on_stack[v] = true;
+
+        for &w in &adj[v] {
+            if state.index[w].is_none() {
+                strongconnect(w, adj, state);
+                state.lowlink[v] = state.lowlink[v].min(state.lowlink[w]);
+            } else if state.on_stack[w] {
+                state.lowlink[v] = state.lowlink[v].min(state.index[w].unwrap());
+            }
+        }
+
+        if state.lowlink[v] == state.index[v].unwrap() {
+            let mut scc = Vec::new();
+            loop {
+                let w = state.stack.pop().unwrap();
+                state.on_stack[w] = false;
+                scc.push(w);
+                if w == v {
+                    break;
+                }
+            }
+            state.result.push(scc);
+        }
+    }
+
+    let mut state = State {
+        index_counter: 0,
+        stack: Vec::new(),
+        on_stack: vec![false; n],
+        index: vec![None; n],
+        lowlink: vec![0; n],
+        result: Vec::new(),
+    };
+
+    for v in 0..n {
+        if state.index[v].is_none() {
+            strongconnect(v, adj, &mut state);
+        }
+    }
+
+    state.result
 }
 
 /// Check if a specifier is a relative path (starts with `./` or `../`).
@@ -135,6 +242,8 @@ mod tests {
             type_cast_count: 0,
             non_null_assertion_count: 0,
             function_locs: Vec::new(),
+            export_count: 0,
+            in_cycle: false,
         }
     }
 
@@ -221,5 +330,70 @@ mod tests {
         resolve_import_graph(&mut files, &known);
 
         assert_eq!(files[1].imported_by, vec!["src/app.ts"]);
+    }
+
+    #[test]
+    fn detect_simple_cycle() {
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b"]),
+            make_file("src/b.ts", vec!["./a"]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let cycles = detect_cycles(&mut files);
+
+        assert_eq!(cycles.len(), 1);
+        assert_eq!(cycles[0].files, vec!["src/a.ts", "src/b.ts"]);
+        assert!(files[0].in_cycle);
+        assert!(files[1].in_cycle);
+    }
+
+    #[test]
+    fn no_cycle_in_dag() {
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b"]),
+            make_file("src/b.ts", vec!["./c"]),
+            make_file("src/c.ts", vec![]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let cycles = detect_cycles(&mut files);
+
+        assert!(cycles.is_empty());
+        assert!(!files[0].in_cycle);
+        assert!(!files[1].in_cycle);
+        assert!(!files[2].in_cycle);
+    }
+
+    #[test]
+    fn three_node_cycle() {
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b"]),
+            make_file("src/b.ts", vec!["./c"]),
+            make_file("src/c.ts", vec!["./a"]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let cycles = detect_cycles(&mut files);
+
+        assert_eq!(cycles.len(), 1);
+        assert_eq!(cycles[0].files, vec!["src/a.ts", "src/b.ts", "src/c.ts"]);
+    }
+
+    #[test]
+    fn multiple_independent_cycles() {
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b"]),
+            make_file("src/b.ts", vec!["./a"]),
+            make_file("src/x.ts", vec!["./y"]),
+            make_file("src/y.ts", vec!["./x"]),
+            make_file("src/standalone.ts", vec![]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let cycles = detect_cycles(&mut files);
+
+        assert_eq!(cycles.len(), 2);
+        assert!(!files[4].in_cycle); // standalone not in cycle
     }
 }

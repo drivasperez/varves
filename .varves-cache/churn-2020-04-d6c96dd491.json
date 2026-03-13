@@ -1,0 +1,1702 @@
+{
+  "month": "2020-04",
+  "start_commit": "cb9aa140e3912b90ed51ba0b5d9c57224d567978",
+  "end_commit": "d6c96dd491e60e00197d14cc71ca4cd51bee5723",
+  "total_commits": 235,
+  "files": [
+    {
+      "file": "client/src/pages/HomePage.tsx",
+      "commits": 45,
+      "lines_added": 707,
+      "lines_removed": 458,
+      "distinct_authors": 4
+    },
+    {
+      "file": "client/src/components/OffsetsCard.tsx",
+      "commits": 30,
+      "lines_added": 868,
+      "lines_removed": 428,
+      "distinct_authors": 5
+    },
+    {
+      "file": "client/src/utils/ExplainerPill.tsx",
+      "commits": 30,
+      "lines_added": 561,
+      "lines_removed": 291,
+      "distinct_authors": 4
+    },
+    {
+      "file": "client/src/components/EmissionsCard.tsx",
+      "commits": 23,
+      "lines_added": 438,
+      "lines_removed": 294,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/InitiativesCard.tsx",
+      "commits": 22,
+      "lines_added": 339,
+      "lines_removed": 193,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/Banner.tsx",
+      "commits": 21,
+      "lines_added": 224,
+      "lines_removed": 143,
+      "distinct_authors": 4
+    },
+    {
+      "file": "schema.json",
+      "commits": 20,
+      "lines_added": 3636,
+      "lines_removed": 3140,
+      "distinct_authors": 3
+    },
+    {
+      "file": "app/run_dashboard.py",
+      "commits": 16,
+      "lines_added": 389,
+      "lines_removed": 187,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/index.js",
+      "commits": 16,
+      "lines_added": 125,
+      "lines_removed": 25,
+      "distinct_authors": 4
+    },
+    {
+      "file": "client/src/pages/SidebarInfoCard.tsx",
+      "commits": 15,
+      "lines_added": 371,
+      "lines_removed": 181,
+      "distinct_authors": 4
+    },
+    {
+      "file": "client/src/components/NavBar.tsx",
+      "commits": 14,
+      "lines_added": 127,
+      "lines_removed": 101,
+      "distinct_authors": 4
+    },
+    {
+      "file": "client/src/App.tsx",
+      "commits": 13,
+      "lines_added": 167,
+      "lines_removed": 179,
+      "distinct_authors": 3
+    },
+    {
+      "file": "app/app.py",
+      "commits": 12,
+      "lines_added": 56,
+      "lines_removed": 54,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/TargetsCard.tsx",
+      "commits": 12,
+      "lines_added": 213,
+      "lines_removed": 143,
+      "distinct_authors": 3
+    },
+    {
+      "file": "app/dashboard/schema.py",
+      "commits": 11,
+      "lines_added": 58,
+      "lines_removed": 39,
+      "distinct_authors": 3
+    },
+    {
+      "file": "app/dashboard/nodes/organization.py",
+      "commits": 10,
+      "lines_added": 121,
+      "lines_removed": 42,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/logger.py",
+      "commits": 10,
+      "lines_added": 87,
+      "lines_removed": 16,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/SidebarPost.tsx",
+      "commits": 10,
+      "lines_added": 124,
+      "lines_removed": 65,
+      "distinct_authors": 4
+    },
+    {
+      "file": "app/dashboard/nodes/footprint_analysis.py",
+      "commits": 9,
+      "lines_added": 92,
+      "lines_removed": 81,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/fixtures.py",
+      "commits": 9,
+      "lines_added": 139,
+      "lines_removed": 46,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/dashboard/mutations/uncategorized.py",
+      "commits": 8,
+      "lines_added": 52,
+      "lines_removed": 14,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/UserContext.tsx",
+      "commits": 8,
+      "lines_added": 126,
+      "lines_removed": 27,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/FootprintBarChart.tsx",
+      "commits": 8,
+      "lines_added": 82,
+      "lines_removed": 480,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/FootprintContributionsTable.tsx",
+      "commits": 8,
+      "lines_added": 315,
+      "lines_removed": 305,
+      "distinct_authors": 3
+    },
+    {
+      "file": "app/dashboard/nodes/analytics.py",
+      "commits": 7,
+      "lines_added": 29,
+      "lines_removed": 111,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/svc/analytics.py",
+      "commits": 7,
+      "lines_added": 708,
+      "lines_removed": 98,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/ClimateProgramCard.tsx",
+      "commits": 7,
+      "lines_added": 163,
+      "lines_removed": 21,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/ProfileMenu.tsx",
+      "commits": 7,
+      "lines_added": 210,
+      "lines_removed": 33,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/utils/ClimateProgram.ts",
+      "commits": 7,
+      "lines_added": 229,
+      "lines_removed": 16,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/models/__init__.py",
+      "commits": 6,
+      "lines_added": 14,
+      "lines_removed": 8,
+      "distinct_authors": 3
+    },
+    {
+      "file": "app/mypy.ini",
+      "commits": 6,
+      "lines_added": 38,
+      "lines_removed": 2,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/viz/AreaChart.tsx",
+      "commits": 6,
+      "lines_added": 678,
+      "lines_removed": 248,
+      "distinct_authors": 4
+    },
+    {
+      "file": "client/src/pages/AnalyticsOverviewPage.tsx",
+      "commits": 6,
+      "lines_added": 76,
+      "lines_removed": 115,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/dashboard/authentication_blueprint.py",
+      "commits": 5,
+      "lines_added": 40,
+      "lines_removed": 14,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/__init__.py",
+      "commits": 5,
+      "lines_added": 16,
+      "lines_removed": 10,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/utils/offsetdb/offsets.yml",
+      "commits": 5,
+      "lines_added": 70,
+      "lines_removed": 42,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/DrilldownPage.tsx",
+      "commits": 5,
+      "lines_added": 524,
+      "lines_removed": 40,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/DrilldownUtils.ts",
+      "commits": 5,
+      "lines_added": 41,
+      "lines_removed": 24,
+      "distinct_authors": 2
+    },
+    {
+      "file": "Pipfile",
+      "commits": 4,
+      "lines_added": 6,
+      "lines_removed": 2,
+      "distinct_authors": 2
+    },
+    {
+      "file": "Pipfile.lock",
+      "commits": 4,
+      "lines_added": 313,
+      "lines_removed": 158,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/google_analytics.py",
+      "commits": 4,
+      "lines_added": 133,
+      "lines_removed": 28,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/package-lock.json",
+      "commits": 4,
+      "lines_added": 5488,
+      "lines_removed": 3125,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/LoginForm.tsx",
+      "commits": 4,
+      "lines_added": 99,
+      "lines_removed": 79,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/NewProjectPage.tsx",
+      "commits": 4,
+      "lines_added": 16,
+      "lines_removed": 12,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/ProjectPage.tsx",
+      "commits": 4,
+      "lines_added": 26,
+      "lines_removed": 20,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/routes.ts",
+      "commits": 4,
+      "lines_added": 9,
+      "lines_removed": 3,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/helpers.ts",
+      "commits": 4,
+      "lines_added": 90,
+      "lines_removed": 8,
+      "distinct_authors": 2
+    },
+    {
+      "file": "README.md",
+      "commits": 3,
+      "lines_added": 12,
+      "lines_removed": 41,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/calculator.py",
+      "commits": 3,
+      "lines_added": 8,
+      "lines_removed": 187,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/mutations/project.py",
+      "commits": 3,
+      "lines_added": 7,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/initiative.py",
+      "commits": 3,
+      "lines_added": 24,
+      "lines_removed": 0,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/file_client.py",
+      "commits": 3,
+      "lines_added": 3,
+      "lines_removed": 3,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/footprint_contribution_loader.py",
+      "commits": 3,
+      "lines_added": 151,
+      "lines_removed": 82,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/google_sso.py",
+      "commits": 3,
+      "lines_added": 7,
+      "lines_removed": 53,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/base.py",
+      "commits": 3,
+      "lines_added": 4,
+      "lines_removed": 0,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/models/initiative.py",
+      "commits": 3,
+      "lines_added": 24,
+      "lines_removed": 1,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/models/org_post.py",
+      "commits": 3,
+      "lines_added": 12,
+      "lines_removed": 2,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/shell.py",
+      "commits": 3,
+      "lines_added": 15,
+      "lines_removed": 7,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/test_analysis.py",
+      "commits": 3,
+      "lines_added": 59,
+      "lines_removed": 33,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/test_authentication.py",
+      "commits": 3,
+      "lines_added": 111,
+      "lines_removed": 7,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/utils/offsetdb/__init__.py",
+      "commits": 3,
+      "lines_added": 72,
+      "lines_removed": 3,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/package.json",
+      "commits": 3,
+      "lines_added": 7,
+      "lines_removed": 6,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/puppeteer/example.js",
+      "commits": 3,
+      "lines_added": 71,
+      "lines_removed": 71,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/Analytics/DrilldownPage.tsx",
+      "commits": 3,
+      "lines_added": 3,
+      "lines_removed": 498,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/DateRangePicker.tsx",
+      "commits": 3,
+      "lines_added": 11,
+      "lines_removed": 9,
+      "distinct_authors": 3
+    },
+    {
+      "file": "client/src/components/HomeWalkthrough.tsx",
+      "commits": 3,
+      "lines_added": 148,
+      "lines_removed": 65,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/WelcomeDialog.tsx",
+      "commits": 3,
+      "lines_added": 30,
+      "lines_removed": 19,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/core/WSCard.tsx",
+      "commits": 3,
+      "lines_added": 14,
+      "lines_removed": 2,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/SettingsPage.tsx",
+      "commits": 3,
+      "lines_added": 10,
+      "lines_removed": 47,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/AuthenticatedGoogleAnalyticsTracker.tsx",
+      "commits": 3,
+      "lines_added": 47,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/AutoUpdateController.ts",
+      "commits": 3,
+      "lines_added": 17,
+      "lines_removed": 17,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/BusinessCategory.ts",
+      "commits": 3,
+      "lines_added": 41,
+      "lines_removed": 15,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/admin/admin_authentication_blueprint.py",
+      "commits": 2,
+      "lines_added": 26,
+      "lines_removed": 21,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/1850e5301133_2020_03_31_initiatives.py",
+      "commits": 2,
+      "lines_added": 110,
+      "lines_removed": 28,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/alembic/versions/ae5d8fdb4b24_2020_04_06_organization_logo_remote_path.py",
+      "commits": 2,
+      "lines_added": 58,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/ed3b2c7d2093_2020_04_11_add_orgpost_datamodel.py",
+      "commits": 2,
+      "lines_added": 102,
+      "lines_removed": 24,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/alembic/versions/f27305034fe8_2020_04_10_add_offset_models.py",
+      "commits": 2,
+      "lines_added": 118,
+      "lines_removed": 32,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/alembic/versions/f78a9ab3ffd6_2020_04_14_add_target_datamodel.py",
+      "commits": 2,
+      "lines_added": 150,
+      "lines_removed": 34,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/analysis.py",
+      "commits": 2,
+      "lines_added": 0,
+      "lines_removed": 516,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/authenticated_user.py",
+      "commits": 2,
+      "lines_added": 5,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/app.py",
+      "commits": 2,
+      "lines_added": 11,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/mutations/create_user.py",
+      "commits": 2,
+      "lines_added": 6,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/mutations/task.py",
+      "commits": 2,
+      "lines_added": 11,
+      "lines_removed": 3,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/ghg_protocol_footprint.py",
+      "commits": 2,
+      "lines_added": 0,
+      "lines_removed": 19,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/offsets.py",
+      "commits": 2,
+      "lines_added": 32,
+      "lines_removed": 3,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/dashboard/nodes/org_post.py",
+      "commits": 2,
+      "lines_added": 18,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/user.py",
+      "commits": 2,
+      "lines_added": 5,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/routes.py",
+      "commits": 2,
+      "lines_added": 2,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/gcp_statics.py",
+      "commits": 2,
+      "lines_added": 45,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/migrations.py",
+      "commits": 2,
+      "lines_added": 35,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/offset_purchase.py",
+      "commits": 2,
+      "lines_added": 16,
+      "lines_removed": 1,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/models/revenue_entry.py",
+      "commits": 2,
+      "lines_added": 3,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/user.py",
+      "commits": 2,
+      "lines_added": 7,
+      "lines_removed": 7,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/svc/flags.py",
+      "commits": 2,
+      "lines_added": 18,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/svc/offsets.py",
+      "commits": 2,
+      "lines_added": 38,
+      "lines_removed": 1,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/svc/users.py",
+      "commits": 2,
+      "lines_added": 22,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/factories.py",
+      "commits": 2,
+      "lines_added": 46,
+      "lines_removed": 16,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/utils/mail.py",
+      "commits": 2,
+      "lines_added": 3,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/utils/offsetdb/caod5532.md",
+      "commits": 2,
+      "lines_added": 6,
+      "lines_removed": 1,
+      "distinct_authors": 2
+    },
+    {
+      "file": "app/utils/offsetdb/vcs868.md",
+      "commits": 2,
+      "lines_added": 8,
+      "lines_removed": 1,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/public/cfcs.png",
+      "commits": 2,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/deforestation.png",
+      "commits": 2,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/favicon.ico",
+      "commits": 2,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/public/gascapture.png",
+      "commits": 2,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/puppeteer/loadtest.js",
+      "commits": 2,
+      "lines_added": 78,
+      "lines_removed": 3,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/puppeteer/loadtest.sh",
+      "commits": 2,
+      "lines_added": 19,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/ActiveProjects.tsx",
+      "commits": 2,
+      "lines_added": 76,
+      "lines_removed": 10,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/Analytics/CategoryBreakdownCard.tsx",
+      "commits": 2,
+      "lines_added": 20,
+      "lines_removed": 17,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/Common/ToggleSwitch.tsx",
+      "commits": 2,
+      "lines_added": 16,
+      "lines_removed": 86,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/Form/AddressAutocomplete.tsx",
+      "commits": 2,
+      "lines_added": 3,
+      "lines_removed": 2,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/TaskList.tsx",
+      "commits": 2,
+      "lines_added": 65,
+      "lines_removed": 55,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/WSTable/VirtualizedTable.tsx",
+      "commits": 2,
+      "lines_added": 146,
+      "lines_removed": 146,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/components/core/ToggleSwitch.tsx",
+      "commits": 2,
+      "lines_added": 100,
+      "lines_removed": 8,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/EmissionsMapPage.tsx",
+      "commits": 2,
+      "lines_added": 124,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/pages/LoadingPage.tsx",
+      "commits": 2,
+      "lines_added": 30,
+      "lines_removed": 3,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/NotFoundPage.tsx",
+      "commits": 2,
+      "lines_added": 5,
+      "lines_removed": 8,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/ProjectListPage.tsx",
+      "commits": 2,
+      "lines_added": 12,
+      "lines_removed": 15,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/pages/TaskPage.tsx",
+      "commits": 2,
+      "lines_added": 28,
+      "lines_removed": 20,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/AnalysisFilters.ts",
+      "commits": 2,
+      "lines_added": 10,
+      "lines_removed": 4,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/FeatureFlag.tsx",
+      "commits": 2,
+      "lines_added": 9,
+      "lines_removed": 3,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/FootprintRowUtils.ts",
+      "commits": 2,
+      "lines_added": 30,
+      "lines_removed": 16,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/GoogleAnalyticsTracker.tsx",
+      "commits": 2,
+      "lines_added": 16,
+      "lines_removed": 14,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/Offsets.tsx",
+      "commits": 2,
+      "lines_added": 68,
+      "lines_removed": 16,
+      "distinct_authors": 2
+    },
+    {
+      "file": "client/src/utils/TargetUtils.ts",
+      "commits": 2,
+      "lines_added": 55,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/analytics.ts",
+      "commits": 2,
+      "lines_added": 27,
+      "lines_removed": 15,
+      "distinct_authors": 2
+    },
+    {
+      "file": "scripts/bootstrap",
+      "commits": 2,
+      "lines_added": 35,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": ".github/workflows/python.yml",
+      "commits": 1,
+      "lines_added": 38,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": ".github/workflows/pythonpackage.yml",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 27,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/admin/app.py",
+      "commits": 1,
+      "lines_added": 7,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/17225e74a698_2020_03_30_add_featureflag.py",
+      "commits": 1,
+      "lines_added": 26,
+      "lines_removed": 20,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/18971572d5cb_2020_03_04_index.py",
+      "commits": 1,
+      "lines_added": 12,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/226516002eb5_2020_02_20_org_password_auth_disabled.py",
+      "commits": 1,
+      "lines_added": 6,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/268af9c28a38_2020_02_03_google_sso.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/3c8f2650da02_2020_01_30_org_status.py",
+      "commits": 1,
+      "lines_added": 28,
+      "lines_removed": 22,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/41cac9ce921b_2020_04_30_add_foodproduction_business_.py",
+      "commits": 1,
+      "lines_added": 52,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/471de60e326d_2020_03_05_waste_category.py",
+      "commits": 1,
+      "lines_added": 156,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/5bc49021b07e_add_employeeheadcountentry_dev.py",
+      "commits": 1,
+      "lines_added": 15,
+      "lines_removed": 14,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/5ee483db9340_2020_02_20_add_roles_to_users.py",
+      "commits": 1,
+      "lines_added": 16,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/63e05c3f6492_2020_02_11_help_channel.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/644c1891e478_2020_04_17_add_autoprovision_flag.py",
+      "commits": 1,
+      "lines_added": 52,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/6819ef7a9b38_2020_02_14_add_occupation_date_to_.py",
+      "commits": 1,
+      "lines_added": 12,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/804f079c6e14_2020_02_21_add_altereco_categories.py",
+      "commits": 1,
+      "lines_added": 136,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/8593223170fd_2020_03_02_capital_goods.py",
+      "commits": 1,
+      "lines_added": 148,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/928ddb112f42_2020_01_21_fcs.py",
+      "commits": 1,
+      "lines_added": 130,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/9e442bb357dd_2020_03_03_fc_intensity_field.py",
+      "commits": 1,
+      "lines_added": 8,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/a036a16c9919_2020_03_30_add_viewer_role.py",
+      "commits": 1,
+      "lines_added": 12,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/a394a1731a04_2020_02_12_task_kinds.py",
+      "commits": 1,
+      "lines_added": 444,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/aae12344b748_2020_03_17_revenue.py",
+      "commits": 1,
+      "lines_added": 28,
+      "lines_removed": 22,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/af3b5631066a_2020_02_09_add_onboarding_complete_to_.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/bb266f5eeecc_2020_04_21_employee_feedback.py",
+      "commits": 1,
+      "lines_added": 70,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/bffb0e261f7f_2020_01_27_fts.py",
+      "commits": 1,
+      "lines_added": 114,
+      "lines_removed": 42,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/e046206333d7_2020_04_21_add_url_to_orgpost.py",
+      "commits": 1,
+      "lines_added": 64,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/e3edb337343a_2020_03_25_fc_sub_entity.py",
+      "commits": 1,
+      "lines_added": 6,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/ebd796d4324a_add_employeeheadcountentry_prod.py",
+      "commits": 1,
+      "lines_added": 15,
+      "lines_removed": 14,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/alembic/versions/fcb695bd0ca6_2020_02_11_explainer_on_task.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/authorization.py",
+      "commits": 1,
+      "lines_added": 39,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/constants.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/login_as_blueprint.py",
+      "commits": 1,
+      "lines_added": 21,
+      "lines_removed": 11,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/mutations/utable.py",
+      "commits": 1,
+      "lines_added": 4,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/feature_flag.py",
+      "commits": 1,
+      "lines_added": 5,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/footprint_trace.py",
+      "commits": 1,
+      "lines_added": 19,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/target.py",
+      "commits": 1,
+      "lines_added": 25,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/task.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/dashboard/nodes/utable.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/delete_task.py",
+      "commits": 1,
+      "lines_added": 20,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/environment.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/explainers.py",
+      "commits": 1,
+      "lines_added": 34,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/file_parser.py",
+      "commits": 1,
+      "lines_added": 4,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/fixtures/saas_fixture.csv",
+      "commits": 1,
+      "lines_added": 188,
+      "lines_removed": 176,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/headcount_loader.py",
+      "commits": 1,
+      "lines_added": 16,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/helpers.py",
+      "commits": 1,
+      "lines_added": 6,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/importers/imperfect.py",
+      "commits": 1,
+      "lines_added": 24,
+      "lines_removed": 11,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/analytics.py",
+      "commits": 1,
+      "lines_added": 17,
+      "lines_removed": 9,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/employee_feedback.py",
+      "commits": 1,
+      "lines_added": 8,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/feature_flag.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/headcount.py",
+      "commits": 1,
+      "lines_added": 5,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/organization_status.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/target.py",
+      "commits": 1,
+      "lines_added": 32,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/models/task.py",
+      "commits": 1,
+      "lines_added": 7,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/open_lca_output_munger.py",
+      "commits": 1,
+      "lines_added": 16,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/svc/project.py",
+      "commits": 1,
+      "lines_added": 4,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/svc/tasks.py",
+      "commits": 1,
+      "lines_added": 40,
+      "lines_removed": 19,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/templates/builder.py",
+      "commits": 1,
+      "lines_added": 14,
+      "lines_removed": 4,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/templates/imperfect.py",
+      "commits": 1,
+      "lines_added": 24,
+      "lines_removed": 11,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/templates/stripe.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/conftest.py",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/svc/test_users.py",
+      "commits": 1,
+      "lines_added": 20,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/test_api.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/tests/test_app.py",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 9,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/utils/google/sso.py",
+      "commits": 1,
+      "lines_added": 43,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/utils/offsetdb/car768.md",
+      "commits": 1,
+      "lines_added": 5,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "app/wsconfig.py",
+      "commits": 1,
+      "lines_added": 7,
+      "lines_removed": 12,
+      "distinct_authors": 1
+    },
+    {
+      "file": "bootstrap-mac.sh",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 21,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/cfcs-offset.png",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/deforestation-offset.png",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/gascapture-offset.png",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/logo-color-blue.svg",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/logo-color-dark-blue.svg",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/logo-color-purple.svg",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/logo-color.png",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/plane-illustration.png",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/rainforest-banner.jpg",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/rainforest.jpg",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/test-customer-logo.svg",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/public/tree-illustration.png",
+      "commits": 1,
+      "lines_added": 0,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/puppeteer/.gitignore",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/admin/AdminApp.tsx",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/admin/AdminLoginForm.tsx",
+      "commits": 1,
+      "lines_added": 55,
+      "lines_removed": 47,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/AddUserModal.tsx",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/AssigneeSelector.tsx",
+      "commits": 1,
+      "lines_added": 12,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/BasicBusinessInfoTask.tsx",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 3,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/BuildingDetailsTask.tsx",
+      "commits": 1,
+      "lines_added": 9,
+      "lines_removed": 13,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/Card/CardHeaderTitle.tsx",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/CustomReactMarkdown.tsx",
+      "commits": 1,
+      "lines_added": 42,
+      "lines_removed": 23,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/ExperienceBar.tsx",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/FileUploadForm.tsx",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/MaterialTable/FilterMenu.tsx",
+      "commits": 1,
+      "lines_added": 30,
+      "lines_removed": 17,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/PageGrid.tsx",
+      "commits": 1,
+      "lines_added": 4,
+      "lines_removed": 3,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/Project/UpNextCard.tsx",
+      "commits": 1,
+      "lines_added": 22,
+      "lines_removed": 17,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/Router/AuthenticatedRoute.tsx",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/SankeyChart.tsx",
+      "commits": 1,
+      "lines_added": 33,
+      "lines_removed": 33,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/SegmentedSelect.tsx",
+      "commits": 1,
+      "lines_added": 13,
+      "lines_removed": 9,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/Snackbar.tsx",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/components/core/WSTooltip.tsx",
+      "commits": 1,
+      "lines_added": 14,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/constants/fonts.tsx",
+      "commits": 1,
+      "lines_added": 10,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/index.css",
+      "commits": 1,
+      "lines_added": 4,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/setupProxy.js",
+      "commits": 1,
+      "lines_added": 10,
+      "lines_removed": 8,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/types/react-table-config.d.ts",
+      "commits": 1,
+      "lines_added": 3,
+      "lines_removed": 3,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/EmissionsUtils.ts",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/ScrollToTop.tsx",
+      "commits": 1,
+      "lines_added": 14,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/TaskCategoryUtils.ts",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 2,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/TaskFilter.ts",
+      "commits": 1,
+      "lines_added": 3,
+      "lines_removed": 3,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/taskForm.tsx",
+      "commits": 1,
+      "lines_added": 15,
+      "lines_removed": 7,
+      "distinct_authors": 1
+    },
+    {
+      "file": "client/src/utils/urls.ts",
+      "commits": 1,
+      "lines_added": 6,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "development.env",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "logs/.gitignore",
+      "commits": 1,
+      "lines_added": 4,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "run_dashboard.sh",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 6,
+      "distinct_authors": 1
+    },
+    {
+      "file": "scripts/codegen",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    },
+    {
+      "file": "scripts/console",
+      "commits": 1,
+      "lines_added": 2,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "scripts/db",
+      "commits": 1,
+      "lines_added": 39,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "scripts/install-deps",
+      "commits": 1,
+      "lines_added": 5,
+      "lines_removed": 0,
+      "distinct_authors": 1
+    },
+    {
+      "file": "scripts/test",
+      "commits": 1,
+      "lines_added": 1,
+      "lines_removed": 1,
+      "distinct_authors": 1
+    }
+  ]
+}

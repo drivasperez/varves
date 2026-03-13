@@ -4,7 +4,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use git2::{DiffOptions, Repository, Sort};
 use globset::GlobSet;
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use indicatif::{ProgressBar, ProgressStyle};
+use rayon::prelude::*;
 
 use crate::git_utils::YearMonth;
 use crate::types::{ChurnInterval, ChurnReport, FileChurn};
@@ -30,7 +31,7 @@ pub fn run(
     run_with_progress(repo_path, branch, since, until, extra_excludes, None, None)
 }
 
-/// Run the churn analysis, optionally registering progress bars on a `MultiProgress`.
+/// Run the churn analysis with an optional pre-created progress bar.
 /// If `cache_dir` is provided, per-month churn intervals are cached and reused.
 pub fn run_with_progress(
     repo_path: &Path,
@@ -38,7 +39,7 @@ pub fn run_with_progress(
     since: &str,
     until: &str,
     extra_excludes: &[String],
-    mp: Option<&MultiProgress>,
+    pb: Option<ProgressBar>,
     cache_dir: Option<&Path>,
 ) -> Result<ChurnReport> {
     let repo = Repository::open(repo_path).context("failed to open git repository")?;
@@ -71,20 +72,18 @@ pub fn run_with_progress(
     let earliest_ts = since_ym.first_day_timestamp();
     let mut branch_commits: Vec<(git2::Oid, i64)> = Vec::new();
 
-    let revwalk_spinner = {
-        let pb = ProgressBar::new_spinner()
+    let pb = pb.unwrap_or_else(|| {
+        ProgressBar::new(0)
             .with_style(
-                ProgressStyle::with_template("{spinner:.cyan} {msg}")
-                    .unwrap()
-                    .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]),
+                ProgressStyle::with_template(
+                    "{bar:40.cyan/dim} {pos}/{len}  {msg}  [{elapsed_precise}]",
+                )
+                .unwrap()
+                .progress_chars("━╸─"),
             )
-            .with_message("Collecting commits…");
-        match mp {
-            Some(m) => m.add(pb),
-            None => pb,
-        }
-    };
-    revwalk_spinner.enable_steady_tick(std::time::Duration::from_millis(80));
+    });
+    pb.set_message("churn collecting commits…");
+    pb.enable_steady_tick(std::time::Duration::from_millis(80));
 
     for oid_result in revwalk {
         let oid = oid_result?;
@@ -96,12 +95,11 @@ pub fn run_with_progress(
         }
         branch_commits.push((oid, ts));
         if branch_commits.len().is_multiple_of(500) {
-            revwalk_spinner.set_message(format!("Collecting commits… {}", branch_commits.len()));
+            pb.set_message(format!("churn collecting commits… {}", branch_commits.len()));
         }
     }
     // Oldest first.
     branch_commits.reverse();
-    revwalk_spinner.finish_with_message(format!("Collected {} commits", branch_commits.len()));
 
     // Count total commits in range for the progress bar.
     let range_start = since_ym.first_day_timestamp();
@@ -111,21 +109,9 @@ pub fn run_with_progress(
         .filter(|(_, ts)| *ts >= range_start && *ts < range_end)
         .count();
 
-    let pb = {
-        let pb = ProgressBar::new(total_commits_in_range as u64)
-            .with_style(
-                ProgressStyle::with_template(
-                    "{bar:40.cyan/dim} {pos}/{len} commits  {prefix}{msg}  [{elapsed_precise}]",
-                )
-                .unwrap()
-                .progress_chars("━╸─"),
-            )
-            .with_prefix("churn ");
-        match mp {
-            Some(m) => m.add(pb),
-            None => pb,
-        }
-    };
+    pb.set_length(total_commits_in_range as u64);
+    pb.set_position(0);
+    pb.disable_steady_tick();
 
     // Walk each monthly interval.
     let mut intervals = Vec::new();
@@ -162,13 +148,13 @@ pub fn run_with_progress(
                 .filter(|(_, ts)| *ts >= interval_start && *ts < interval_end)
                 .count();
             pb.inc(n as u64);
-            pb.set_message(format!("{} (cached)", current));
+            pb.set_message(format!("churn {} (cached)", current));
             intervals.push(interval);
             current = current.next();
             continue;
         }
 
-        pb.set_message(current.to_string());
+        pb.set_message(format!("churn {current}"));
         let interval =
             compute_interval(&repo, &branch_commits, &exclusions, &current, interval_start, interval_end, &pb)?;
 
@@ -183,7 +169,7 @@ pub fn run_with_progress(
         intervals.push(interval);
         current = current.next();
     }
-    pb.finish_with_message("done");
+    pb.finish_with_message("churn done");
 
     Ok(ChurnReport {
         generated_at: chrono::Utc::now().to_rfc3339(),
@@ -232,92 +218,35 @@ fn compute_interval(
         });
     }
 
-    let mut accum: HashMap<String, FileAccum> = HashMap::new();
-
-    for &oid in &commits_in_interval {
-        pb.inc(1);
-        let commit = match repo.find_commit(oid) {
-            Ok(c) => c,
-            Err(e) => {
-                pb.suspend(|| eprintln!("warning: cannot read commit {oid}: {e}"));
-                continue;
-            }
-        };
-
-        let author = commit
-            .author()
-            .name()
-            .unwrap_or("unknown")
-            .to_string();
-
-        // Diff against first parent (first-parent traversal).
-        let parent_tree = if commit.parent_count() > 0 {
-            match commit.parent(0) {
-                Ok(p) => p.tree().ok(),
-                Err(e) => {
-                    pb.suspend(|| eprintln!("warning: cannot get parent of {oid}: {e}"));
-                    continue;
+    // Process commits in parallel: each rayon thread opens its own Repository
+    // handle since git2::Repository is not Sync. Results are merged afterward.
+    let repo_path = repo.path();
+    let partial_accums: Vec<HashMap<String, FileAccum>> = commits_in_interval
+        .par_iter()
+        .map(|&oid| {
+            // Thread-local repo — open from .git path.
+            let repo = match Repository::open(repo_path) {
+                Ok(r) => r,
+                Err(_) => {
+                    pb.inc(1);
+                    return HashMap::new();
                 }
-            }
-        } else {
-            None
-        };
-
-        let commit_tree = match commit.tree() {
-            Ok(t) => t,
-            Err(e) => {
-                pb.suspend(|| eprintln!("warning: cannot get tree for {oid}: {e}"));
-                continue;
-            }
-        };
-
-        let mut diff_opts = DiffOptions::new();
-        let diff = match repo.diff_tree_to_tree(
-            parent_tree.as_ref(),
-            Some(&commit_tree),
-            Some(&mut diff_opts),
-        ) {
-            Ok(d) => d,
-            Err(e) => {
-                pb.suspend(|| eprintln!("warning: cannot diff commit {oid}: {e}"));
-                continue;
-            }
-        };
-
-        // Iterate over diff deltas to get per-file stats.
-        for delta_idx in 0..diff.deltas().len() {
-            let delta = diff.deltas().nth(delta_idx).unwrap();
-            let file_path = delta
-                .new_file()
-                .path()
-                .or_else(|| delta.old_file().path());
-            let file_path = match file_path {
-                Some(p) => p,
-                None => continue,
             };
+            let result = diff_single_commit(&repo, oid, exclusions);
+            pb.inc(1);
+            result
+        })
+        .collect();
 
-            let path_str = file_path.to_string_lossy().to_string();
-
-            // Apply exclusion globs.
-            if exclusions.is_match(file_path) {
-                continue;
-            }
-
-            // We need to compute line stats via the patch.
-            let mut lines_added: usize = 0;
-            let mut lines_removed: usize = 0;
-
-            if let Ok(Some(patch)) = git2::Patch::from_diff(&diff, delta_idx) {
-                let (_, adds, dels) = patch.line_stats().unwrap_or((0, 0, 0));
-                lines_added = adds;
-                lines_removed = dels;
-            }
-
-            let entry = accum.entry(path_str).or_default();
-            entry.commits += 1;
-            entry.lines_added += lines_added;
-            entry.lines_removed += lines_removed;
-            entry.authors.insert(author.clone());
+    // Merge partial accumulators.
+    let mut accum: HashMap<String, FileAccum> = HashMap::new();
+    for partial in partial_accums {
+        for (path, part) in partial {
+            let entry = accum.entry(path).or_default();
+            entry.commits += part.commits;
+            entry.lines_added += part.lines_added;
+            entry.lines_removed += part.lines_removed;
+            entry.authors.extend(part.authors);
         }
     }
 
@@ -341,6 +270,97 @@ fn compute_interval(
         total_commits: commits_in_interval.len(),
         files,
     })
+}
+
+/// Diff a single commit against its first parent, returning per-file stats.
+fn diff_single_commit(
+    repo: &Repository,
+    oid: git2::Oid,
+    exclusions: &GlobSet,
+) -> HashMap<String, FileAccum> {
+    let mut accum = HashMap::new();
+
+    let commit = match repo.find_commit(oid) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("warning: cannot read commit {oid}: {e}");
+            return accum;
+        }
+    };
+
+    let author = commit
+        .author()
+        .name()
+        .unwrap_or("unknown")
+        .to_string();
+
+    let parent_tree = if commit.parent_count() > 0 {
+        match commit.parent(0) {
+            Ok(p) => p.tree().ok(),
+            Err(e) => {
+                eprintln!("warning: cannot get parent of {oid}: {e}");
+                return accum;
+            }
+        }
+    } else {
+        None
+    };
+
+    let commit_tree = match commit.tree() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("warning: cannot get tree for {oid}: {e}");
+            return accum;
+        }
+    };
+
+    let mut diff_opts = DiffOptions::new();
+    let diff = match repo.diff_tree_to_tree(
+        parent_tree.as_ref(),
+        Some(&commit_tree),
+        Some(&mut diff_opts),
+    ) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("warning: cannot diff commit {oid}: {e}");
+            return accum;
+        }
+    };
+
+    for delta_idx in 0..diff.deltas().len() {
+        let delta = diff.deltas().nth(delta_idx).unwrap();
+        let file_path = delta
+            .new_file()
+            .path()
+            .or_else(|| delta.old_file().path());
+        let file_path = match file_path {
+            Some(p) => p,
+            None => continue,
+        };
+
+        let path_str = file_path.to_string_lossy().to_string();
+
+        if exclusions.is_match(file_path) {
+            continue;
+        }
+
+        let mut lines_added: usize = 0;
+        let mut lines_removed: usize = 0;
+
+        if let Ok(Some(patch)) = git2::Patch::from_diff(&diff, delta_idx) {
+            let (_, adds, dels) = patch.line_stats().unwrap_or((0, 0, 0));
+            lines_added = adds;
+            lines_removed = dels;
+        }
+
+        let entry = accum.entry(path_str).or_default();
+        entry.commits += 1;
+        entry.lines_added += lines_added;
+        entry.lines_removed += lines_removed;
+        entry.authors.insert(author.clone());
+    }
+
+    accum
 }
 
 #[cfg(test)]
