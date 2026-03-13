@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Varves — Codebase Metrics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js"></script>
 <style>
@@ -11,38 +14,41 @@
   /* Custom properties                                                   */
   /* ------------------------------------------------------------------ */
   :root {
-    --bg:            #1a1a2e;
-    --bg-card:       #16213e;
-    --bg-card-hover: #1a2745;
-    --fg:            #e0e0e0;
-    --fg-muted:      #8892a4;
-    --fg-heading:    #f0f0f0;
-    --accent-1:      #4fc3f7;  /* primary blue */
-    --accent-2:      #81c784;  /* green */
-    --accent-3:      #ff8a65;  /* orange */
-    --accent-4:      #ce93d8;  /* purple */
-    --accent-5:      #ef5350;  /* red */
-    --accent-6:      #ffd54f;  /* yellow */
-    --event-line:    #ffffff55;
-    --event-text:    #ffffffaa;
-    --font-body:     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --bg:            #1c1c1e;
+    --bg-card:       #2a2a2c;
+    --bg-card-hover: #323234;
+    --bg-surface:    #232325;
+    --fg:            #c8c8cc;
+    --fg-muted:      #8e8e93;
+    --fg-heading:    #e5e5ea;
+    --accent-1:      #64b5f6;  /* sky */
+    --accent-2:      #81c784;  /* sage */
+    --accent-3:      #ffb74d;  /* amber */
+    --accent-4:      #b39ddb;  /* lavender */
+    --accent-5:      #e57373;  /* coral */
+    --accent-6:      #fff176;  /* lemon */
+    --accent-method: #a1887f;  /* warm taupe for method boxes */
+    --event-line:    #ffffff44;
+    --event-text:    #ffffff99;
+    --font-heading:  "Source Serif 4", Georgia, "Times New Roman", serif;
+    --font-body:     "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono:     "JetBrains Mono", "Fira Code", monospace;
     --chart-height:  340px;
-    --section-gap:   3rem;
-    --max-width:     1200px;
+    --section-gap:   2.5rem;
+    --max-width:     1100px;
   }
 
   /* ------------------------------------------------------------------ */
   /* Reset & base                                                        */
   /* ------------------------------------------------------------------ */
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  html { font-size: 15px; }
+  html { font-size: 15px; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   body {
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-body);
-    line-height: 1.6;
-    padding: 2rem 1.5rem 4rem;
+    line-height: 1.65;
+    padding: 3rem 2rem 5rem;
   }
   .container {
     max-width: var(--max-width);
@@ -56,31 +62,66 @@
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    margin-bottom: var(--section-gap);
-    border-bottom: 1px solid #ffffff15;
-    padding-bottom: 1.5rem;
+    margin-bottom: 3.5rem;
+    padding-bottom: 1.2rem;
+    border-bottom: none;
   }
   header h1 {
-    font-size: 1.8rem;
+    font-family: var(--font-heading);
+    font-size: 2.2rem;
     color: var(--fg-heading);
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.015em;
   }
   header .subtitle {
+    font-family: var(--font-heading);
     color: var(--fg-muted);
-    font-size: 0.85rem;
+    font-size: 0.95rem;
+    font-style: italic;
+    margin-top: 0.15rem;
   }
-  #btn-presentation {
+  #btn-fullscreen {
     background: transparent;
-    border: 1px solid var(--fg-muted);
+    border: 1px solid rgba(255,255,255,0.12);
     color: var(--fg-muted);
-    padding: 0.3rem 0.8rem;
-    border-radius: 4px;
+    padding: 0.35rem 0.9rem;
+    border-radius: 3px;
     cursor: pointer;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
+    font-family: var(--font-body);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     transition: all 0.2s;
   }
-  #btn-presentation:hover { border-color: var(--accent-1); color: var(--accent-1); }
+  #btn-fullscreen:hover { border-color: var(--fg-muted); color: var(--fg); }
+
+  /* ------------------------------------------------------------------ */
+  /* Chapter headings                                                    */
+  /* ------------------------------------------------------------------ */
+  .chapter-heading {
+    margin-top: 4.5rem;
+    margin-bottom: 1.5rem;
+    padding-top: 1.5rem;
+    padding-bottom: 0;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    border-bottom: none;
+  }
+  .chapter-heading:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+  .chapter-heading h2 {
+    font-family: var(--font-heading);
+    font-size: 1.55rem;
+    color: var(--fg-heading);
+    font-weight: 600;
+    margin: 0 0 0.4rem;
+    letter-spacing: -0.01em;
+  }
+  .chapter-heading p {
+    color: var(--fg-muted);
+    font-size: 0.88rem;
+    margin: 0;
+    line-height: 1.65;
+    max-width: 48rem;
+  }
 
   /* ------------------------------------------------------------------ */
   /* Chart sections                                                      */
@@ -89,21 +130,71 @@
     margin-bottom: var(--section-gap);
   }
   section.chart-section h2 {
-    font-size: 1.15rem;
+    font-family: var(--font-heading);
+    font-size: 1.1rem;
     color: var(--fg-heading);
-    margin-bottom: 0.25rem;
+    margin-bottom: 0.2rem;
     font-weight: 600;
+    letter-spacing: -0.005em;
   }
   section.chart-section .description {
     color: var(--fg-muted);
-    font-size: 0.82rem;
+    font-size: 0.84rem;
     margin-bottom: 1rem;
+    line-height: 1.65;
+    max-width: 48rem;
   }
-  .chart-container {
+  section.chart-section .description p {
+    margin: 0 0 0.4rem;
+  }
+  section.chart-section .description code {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
     background: var(--bg-card);
-    border-radius: 8px;
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+  }
+
+  /* Method boxes — inline stats annotations */
+  .method-box {
+    background: rgba(161, 136, 127, 0.06);
+    border-left: 3px solid rgba(161, 136, 127, 0.35);
+    border-top: none; border-right: none; border-bottom: none;
+    border-radius: 0 4px 4px 0;
+    padding: 0.7rem 1rem 0.7rem 1.1rem;
+    margin: 1.2rem 0 0;
+    font-size: 0.82rem;
+    color: var(--fg-muted);
+    line-height: 1.65;
+    max-width: 48rem;
+  }
+  .method-box strong {
+    color: var(--accent-method);
+    font-weight: 600;
+  }
+  .method-box em {
+    font-style: italic;
+    color: var(--fg);
+  }
+  .method-box p { margin: 0 0 0.3rem; }
+  .method-box p:last-child { margin-bottom: 0; }
+  .method-box code {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    background: rgba(255,255,255,0.05);
+    padding: 0.1em 0.35em;
+    border-radius: 2px;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Chart containers                                                    */
+  /* ------------------------------------------------------------------ */
+  .chart-container {
+    background: var(--bg-surface);
+    border-radius: 6px;
     padding: 1.5rem;
     overflow-x: auto;
+    border: 1px solid rgba(255,255,255,0.04);
   }
   .chart-container svg {
     width: 100%;
@@ -129,29 +220,33 @@
   /* ------------------------------------------------------------------ */
   .stats-bar {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 0.75rem;
     margin-bottom: var(--section-gap);
   }
   .stat-card {
-    background: var(--bg-card);
-    border-radius: 8px;
-    padding: 1rem 1.2rem;
+    background: var(--bg-surface);
+    border: 1px solid rgba(255,255,255,0.04);
+    border-radius: 5px;
+    padding: 0.9rem 1rem;
   }
   .stat-card .label {
-    font-size: 0.72rem;
+    font-family: var(--font-body);
+    font-size: 0.7rem;
     color: var(--fg-muted);
     text-transform: uppercase;
     letter-spacing: 0.06em;
+    font-weight: 500;
   }
   .stat-card .value {
-    font-size: 1.6rem;
-    font-weight: 700;
+    font-size: 1.5rem;
+    font-weight: 500;
     color: var(--fg-heading);
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .stat-card .delta {
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     color: var(--fg-muted);
   }
 
@@ -161,10 +256,10 @@
   .dist-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 1rem;
+    gap: 0.75rem;
   }
   .dist-grid .dist-item {
-    background: var(--bg-card);
+    background: var(--bg-surface);
     border-radius: 8px;
     padding: 1rem 1.2rem;
   }
@@ -177,16 +272,11 @@
   /* ------------------------------------------------------------------ */
   /* Presentation mode                                                   */
   /* ------------------------------------------------------------------ */
-  body.presentation {
-    font-size: 18px;
+  /* Fullscreen adjustments */
+  :fullscreen body {
+    overflow-y: auto;
+    padding: 3rem 2rem 5rem;
   }
-  body.presentation :root {
-    --chart-height: 480px;
-  }
-  body.presentation header h1 { font-size: 2.4rem; }
-  body.presentation section.chart-section h2 { font-size: 1.5rem; }
-  body.presentation .stat-card .value { font-size: 2.2rem; }
-  body.presentation .chart-container { padding: 2rem; }
 
   /* ------------------------------------------------------------------ */
   /* Hotspots table                                                      */
@@ -250,22 +340,23 @@
   }
   .chart-controls button {
     background: transparent;
-    border: 1px solid #ffffff20;
+    border: 1px solid rgba(255,255,255,0.1);
     color: var(--fg-muted);
-    padding: 0.2rem 0.6rem;
-    border-radius: 4px;
+    padding: 0.2rem 0.65rem;
+    border-radius: 3px;
     cursor: pointer;
     font-size: 0.72rem;
-    transition: all 0.2s;
+    font-family: var(--font-body);
+    transition: all 0.15s;
   }
   .chart-controls button:hover {
-    border-color: var(--accent-1);
-    color: var(--accent-1);
+    border-color: rgba(255,255,255,0.2);
+    color: var(--fg);
   }
   .chart-controls button.active {
     border-color: var(--accent-1);
     color: var(--accent-1);
-    background: rgba(79, 195, 247, 0.1);
+    background: rgba(100, 181, 246, 0.08);
   }
 
   /* Trend annotation */
@@ -288,9 +379,9 @@
   }
   .facet-item {
     background: var(--bg);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 0.75rem;
-    border: 1px solid #ffffff08;
+    border: 1px solid rgba(255,255,255,0.04);
   }
   .facet-item h4 {
     font-size: 0.72rem;
@@ -303,12 +394,14 @@
 
   /* Simpson's paradox warning */
   .simpsons-warning {
-    background: rgba(255, 138, 101, 0.1);
-    border: 1px solid var(--accent-3);
-    border-radius: 6px;
-    padding: 0.75rem 1rem;
+    background: rgba(255, 183, 77, 0.07);
+    border-left: 3px solid var(--accent-3);
+    border-top: none; border-right: none; border-bottom: none;
+    border-radius: 0 4px 4px 0;
+    padding: 0.75rem 1rem 0.75rem 1.1rem;
     margin-top: 1rem;
     font-size: 0.82rem;
+    max-width: 48rem;
   }
   .simpsons-warning strong {
     color: var(--accent-3);
@@ -319,10 +412,10 @@
     margin-bottom: 1rem;
   }
   .month-selector select {
-    background: var(--bg);
+    background: var(--bg-surface);
     color: var(--fg);
-    border: 1px solid #ffffff20;
-    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 3px;
     padding: 0.3rem 0.6rem;
     font-family: var(--font-mono);
     font-size: 0.82rem;
@@ -364,9 +457,9 @@
   }
   .sparkline-item {
     background: var(--bg);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 0.75rem;
-    border: 1px solid #ffffff08;
+    border: 1px solid rgba(255,255,255,0.04);
   }
   .sparkline-item .sparkline-label {
     font-size: 0.72rem;
@@ -410,10 +503,10 @@
     color: var(--fg-muted);
   }
   .date-range-bar select {
-    background: var(--bg-card);
+    background: var(--bg-surface);
     color: var(--fg);
-    border: 1px solid #ffffff20;
-    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 3px;
     padding: 0.3rem 0.5rem;
     font-family: var(--font-mono);
     font-size: 0.8rem;
@@ -425,48 +518,21 @@
   }
   .date-range-bar button {
     background: transparent;
-    border: 1px solid #ffffff20;
+    border: 1px solid rgba(255,255,255,0.1);
     color: var(--fg-muted);
     padding: 0.2rem 0.6rem;
-    border-radius: 4px;
+    border-radius: 3px;
     cursor: pointer;
     font-size: 0.72rem;
-    transition: all 0.2s;
+    font-family: var(--font-body);
+    transition: all 0.15s;
   }
   .date-range-bar button:hover {
-    border-color: var(--accent-1);
-    color: var(--accent-1);
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Tab bar                                                             */
-  /* ------------------------------------------------------------------ */
-  .tab-bar {
-    display: flex;
-    gap: 0;
-    margin-bottom: 2rem;
-    border-bottom: 1px solid #ffffff15;
-  }
-  .tab-bar button {
-    background: transparent;
-    border: none;
-    border-bottom: 2px solid transparent;
-    color: var(--fg-muted);
-    padding: 0.6rem 1.2rem;
-    font-size: 0.88rem;
-    font-family: var(--font-body);
-    cursor: pointer;
-    transition: color 0.15s, border-color 0.15s;
-  }
-  .tab-bar button:hover {
+    border-color: rgba(255,255,255,0.2);
     color: var(--fg);
   }
-  .tab-bar button.active {
-    color: var(--fg-heading);
-    border-bottom-color: var(--accent-1);
-  }
-  .tab-content { display: none; }
-  .tab-content.active { display: block; }
+
+  /* (tab bar removed — single-page layout) */
 
   /* ------------------------------------------------------------------ */
   /* Events timeline                                                      */
@@ -589,6 +655,7 @@
     margin-bottom: 2.5rem;
   }
   .stats-guide h2 {
+    font-family: var(--font-heading);
     font-size: 1.2rem;
     color: var(--fg-heading);
     font-weight: 600;
@@ -637,19 +704,24 @@
   /* Why varves?                                                          */
   /* ------------------------------------------------------------------ */
   .why-varves {
-    max-width: 52rem;
+    max-width: 48rem;
     line-height: 1.75;
+    margin-top: 5rem;
+    padding-top: 2rem;
+    border-top: 1px solid rgba(255,255,255,0.06);
   }
   .why-varves h2 {
+    font-family: var(--font-heading);
     color: var(--fg-heading);
-    font-size: 1.4rem;
+    font-size: 1.35rem;
+    font-weight: 600;
     margin-top: 2.5rem;
     margin-bottom: 0.6rem;
   }
   .why-varves h2:first-child { margin-top: 0; }
   .why-varves p {
     color: var(--fg-muted);
-    font-size: 0.92rem;
+    font-size: 0.9rem;
     margin-bottom: 1rem;
   }
   .why-varves .varve-gallery {
@@ -730,453 +802,85 @@
       <h1>Varves</h1>
       <div class="subtitle">Codebase quality metrics over time</div>
     </div>
-    <button id="btn-presentation" title="Toggle presentation mode">Present</button>
+    <button id="btn-fullscreen" title="Toggle fullscreen">Fullscreen</button>
   </header>
 
-  <div class="tab-bar" id="tab-bar">
-    <button class="active" data-tab="dashboard">Dashboard</button>
-    <button data-tab="events">Events</button>
-    <button data-tab="stats-guide">Statistics guide</button>
-    <button data-tab="why-varves">Why varves?</button>
-  </div>
+  <div id="loading">Loading data&hellip;</div>
+  <div id="app" style="display:none"></div>
 
-  <div id="tab-dashboard" class="tab-content active">
-    <div id="loading">Loading data&hellip;</div>
-    <div id="app" style="display:none"></div>
-  </div>
+  <div id="appendix-why" class="why-varves" style="display:none">
+    <h2>What is a varve?</h2>
+    <p>
+      A <strong>varve</strong> is a yearly layer of sediment in a lake. You get a light band
+      from the silt that washes in during spring snowmelt and a dark band from the clay that
+      settles out over winter. The word is Swedish &mdash; <em>varv</em>, meaning a turn or
+      a layer.
+    </p>
+    <p>
+      They&rsquo;re essentially tree rings in mud. Geologists have been counting them to
+      date things since the 1880s.
+    </p>
 
-  <div id="tab-events" class="tab-content">
-    <div id="events-timeline"></div>
-  </div>
-
-  <div id="tab-stats-guide" class="tab-content">
-    <div class="stats-guide" id="stats-guide-content">
-
-      <p class="guide-intro">
-        This dashboard uses a small number of statistical tools to distinguish real trends
-        from noise. None of them are exotic &mdash; this page explains each one.
-      </p>
-
-      <!-- 1. Why summary statistics aren't enough -->
-      <h2>Why summary statistics aren't enough</h2>
-
-      <p>
-        A median tells you the midpoint, but nothing about the spread. Two codebases can both have
-        a median cognitive complexity of 4, yet one might have every file between 2 and 6 while
-        the other swings from 0 to 45. The second codebase has a few deeply complex files that
-        will dominate your maintenance burden &mdash; the median hides them completely.
-      </p>
-
-      <p>
-        <strong>Variance</strong> measures how spread out values are. Its square root,
-        the <strong>standard deviation</strong>
-        (<span class="katex-inline" data-expr="s"></span>), is in the same units as the data,
-        which makes it easier to reason about. A standard deviation of 8 on a metric with
-        mean 10 is telling you the data is all over the place; a standard deviation of 0.5
-        means it's tightly clustered.
-      </p>
-
-      <div class="equation" data-display-expr="s = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(x_i - \bar{x})^2}"></div>
-
-      <p>
-        This is why the dashboard shows percentiles (P90, P99) alongside the median, and
-        why the distribution histograms exist at all. The median tells you what's typical;
-        the P90 tells you what the worst 10% look like; the full distribution shows you
-        the shape of the problem.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> The complexity trend chart shows median, P90,
-        and P99 as separate lines with a shaded band between median and P90. The distribution
-        panel shows the full histogram at selected snapshots. Watch the right tail &mdash;
-        that's where trouble lives.
-      </div>
-
-      <!-- 2. Confidence intervals -->
-      <h2>Confidence intervals</h2>
-
-      <p>
-        A confidence interval (CI) gives you a range of plausible values for a statistic,
-        not a single point estimate. A 95% CI means: if you could repeat your measurement
-        process many times, about 95% of the intervals you'd compute would contain the true
-        value. It is not a guarantee that the true value is in this specific interval &mdash;
-        it's a statement about the procedure's reliability.
-      </p>
-
-      <p>
-        For a mean, the CI has a clean formula. With
-        <span class="katex-inline" data-expr="n"></span> observations, sample mean
-        <span class="katex-inline" data-expr="\bar{x}"></span>, and sample standard deviation
-        <span class="katex-inline" data-expr="s"></span>:
-      </p>
-
-      <div class="equation" data-display-expr="\bar{x} \;\pm\; t^*_{n-1} \;\cdot\; \frac{s}{\sqrt{n}}"></div>
-
-      <p>
-        where <span class="katex-inline" data-expr="t^*_{n-1}"></span> is the critical value
-        from the <span class="katex-inline" data-expr="t"></span>-distribution (approximately
-        1.96 for large <span class="katex-inline" data-expr="n"></span>). For medians and
-        percentiles, there's no such tidy formula &mdash; their sampling distributions
-        depend on the shape of the data. That's where bootstrapping comes in.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> Toggle "95% CI bands" on any time-series chart.
-        A narrow band means the statistic is well-pinned; a wide band means the estimate
-        is noisy and you shouldn't over-interpret small movements.
-      </div>
-
-      <!-- 3. Bootstrapping -->
-      <h2>Bootstrapping</h2>
-
-      <p>
-        Bootstrapping answers the question: "how much would this statistic change if my
-        dataset were slightly different?" You can't re-collect the data, but you can
-        simulate it. Draw <span class="katex-inline" data-expr="n"></span> values from your
-        dataset <em>with replacement</em> (some values appear twice, some not at all),
-        compute the statistic on that resample, and repeat. After 1,000 resamples, sort
-        the results and take the 2.5th and 97.5th percentiles. That's your 95% CI.
-      </p>
-
-      <p>
-        The key insight: each resample is a plausible alternative version of your dataset.
-        The spread of results across resamples approximates the uncertainty in your estimate.
-        Unlike the formula-based CI for means, bootstrapping makes no assumption about the
-        shape of the underlying distribution &mdash; it works for medians, percentiles,
-        ratios, or any statistic you can compute.
-      </p>
-
-      <p>
-        The dashboard uses a seeded pseudo-random number generator (xorshift32), so the CIs
-        are reproducible across runs.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> The CI bands on complexity median, P90, mean,
-        <code>any/kLOC</code>, and average imports are all computed via bootstrap with
-        1,000 resamples per month. This is the same data behind the "95% CI bands" toggle.
-      </div>
-
-      <!-- 4. Rolling averages -->
-      <h2>Rolling averages</h2>
-
-      <p>
-        A rolling average (also called a moving average) smooths out month-to-month noise
-        by averaging each point with its recent neighbours. The dashboard uses a 3-month
-        window: the value shown at month <span class="katex-inline" data-expr="t"></span>
-        is the mean of months
-        <span class="katex-inline" data-expr="t\text{-}2"></span>,
-        <span class="katex-inline" data-expr="t\text{-}1"></span>, and
-        <span class="katex-inline" data-expr="t"></span>.
-      </p>
-
-      <div class="equation" data-display-expr="\text{rolling}_t = \frac{1}{w}\sum_{i=0}^{w-1} x_{t-i}"></div>
-
-      <p>
-        This is useful when a metric jumps around from month to month (e.g. a large refactor
-        lands in one month and skews the numbers). The rolling average reveals the underlying
-        direction without the spikes. The tradeoff: it introduces lag. A genuine shift in
-        March won't fully appear in the rolling average until May.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> Toggle "3-mo rolling avg" on any time-series chart.
-        The thicker line is the smoothed version. Compare it to the raw line &mdash; if
-        they're nearly identical, the metric is stable. If they diverge, the raw data is noisy
-        and the rolling average is more trustworthy.
-      </div>
-
-      <!-- 5. Linear regression and trend lines -->
-      <h2>Linear regression and trend lines</h2>
-
-      <p>
-        Ordinary least squares (OLS) regression fits a straight line to your time series. The
-        model says: at time <span class="katex-inline" data-expr="t"></span>, the expected value
-        of metric <span class="katex-inline" data-expr="y"></span> is
-      </p>
-
-      <div class="equation" data-display-expr="y = \beta_0 + \beta_1 t + \varepsilon"></div>
-
-      <p>
-        where <span class="katex-inline" data-expr="\beta_0"></span> is the intercept (the
-        starting level), <span class="katex-inline" data-expr="\beta_1"></span> is the slope
-        (rate of change per month), and
-        <span class="katex-inline" data-expr="\varepsilon"></span> is the residual noise.
-        OLS finds the values of
-        <span class="katex-inline" data-expr="\beta_0"></span> and
-        <span class="katex-inline" data-expr="\beta_1"></span> that minimise the sum of
-        squared residuals.
-      </p>
-
-      <p>
-        The slope <span class="katex-inline" data-expr="\beta_1"></span> is the number you
-        care about: it's the trend rate, in units of the metric per month. A slope of
-        +0.3 on <code>any/kLOC</code> means type discipline is eroding at 0.3 annotations
-        per thousand lines per month. The slope itself has a confidence interval &mdash; if
-        that interval includes zero, you cannot confidently say there's a trend at all.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> Toggle "OLS trend line" on any time-series chart.
-        The dashed line is the best-fit trend. Below each chart, the annotation shows the
-        slope, its 95% CI, and the
-        <span class="katex-inline" data-expr="R^2"></span> value. If the CI straddles zero,
-        the trend is not statistically distinguishable from flat.
-      </div>
-
-      <!-- 6. R-squared -->
-      <h2>R&sup2; (R-squared)</h2>
-
-      <p>
-        <span class="katex-inline" data-expr="R^2"></span> measures how much of the variation
-        in your metric is explained by the trend line, versus how much is unexplained noise.
-      </p>
-
-      <div class="equation" data-display-expr="R^2 = 1 - \frac{\sum(y_i - \hat{y}_i)^2}{\sum(y_i - \bar{y})^2}"></div>
-
-      <p>
-        An <span class="katex-inline" data-expr="R^2"></span> of 0.85 means 85% of the
-        month-to-month variation follows the linear trend; the other 15% is noise.
-        An <span class="katex-inline" data-expr="R^2"></span> of 0.15 means there may be
-        a trend, but month-to-month fluctuations dominate. For codebase metrics, expect
-        moderate <span class="katex-inline" data-expr="R^2"></span> values. Codebases don't
-        evolve in straight lines &mdash; refactors, feature pushes, and team changes create
-        real noise, not just measurement error.
-      </p>
-
-      <p>
-        Don't dismiss a low-<span class="katex-inline" data-expr="R^2"></span> trend. A
-        slope of +2.0 on P90 complexity with
-        <span class="katex-inline" data-expr="R^2 = 0.3"></span> still means complexity
-        is rising &mdash; just that individual months vary a lot around that upward drift.
-        Conversely, high <span class="katex-inline" data-expr="R^2"></span> on a near-zero
-        slope just means the metric is flat and stable (which is fine).
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> The trend annotation below each chart shows the
-        <span class="katex-inline" data-expr="R^2"></span> value. Use it alongside the slope
-        CI: a meaningful trend has a non-zero slope <em>and</em> a reasonable
-        <span class="katex-inline" data-expr="R^2"></span>.
-      </div>
-
-      <!-- 7. Effect size (Cohen's d) -->
-      <h2>Effect size (Cohen's d)</h2>
-
-      <p>
-        With enough data, any difference &mdash; no matter how trivial &mdash; becomes
-        "statistically significant." If your codebase has 20,000 files, a difference of
-        0.01 in mean complexity between two snapshots will pass a significance test. But
-        it doesn't matter.
-      </p>
-
-      <p>
-        Cohen's <span class="katex-inline" data-expr="d"></span> measures the size of
-        a difference in practical terms: the gap between two group means, divided by
-        their pooled standard deviation.
-      </p>
-
-      <div class="equation" data-display-expr="d = \frac{\bar{x}_{\text{after}} - \bar{x}_{\text{before}}}{s_{\text{pooled}}}"></div>
-
-      <p>
-        where <span class="katex-inline" data-expr="s_{\text{pooled}} = \sqrt{\frac{(n_1 - 1)s_1^2 + (n_2 - 1)s_2^2}{n_1 + n_2 - 2}}"></span>.
-        The conventional benchmarks:
-        <span class="katex-inline" data-expr="|d| < 0.2"></span> is negligible,
-        <span class="katex-inline" data-expr="\approx 0.2"></span> is small,
-        <span class="katex-inline" data-expr="\approx 0.5"></span> is medium,
-        <span class="katex-inline" data-expr="\geq 0.8"></span> is large.
-        A Cohen's <span class="katex-inline" data-expr="d"></span> of 0.5 means the two
-        groups are separated by half a standard deviation &mdash; a shift most people
-        would notice in the distribution histograms.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> The stats bar shows the first-vs-last-snapshot
-        Cohen's <span class="katex-inline" data-expr="d"></span> for complexity. Per-event
-        effect sizes appear in the distribution section. A large
-        <span class="katex-inline" data-expr="d"></span> after an event (like a migration
-        or a major refactor) confirms the event had a measurable impact on the distribution,
-        not just the average.
-      </div>
-
-      <!-- 8. Simpson's paradox -->
-      <h2>Simpson's paradox</h2>
-
-      <p>
-        Simpson's paradox is not a statistical test &mdash; it's a logical trap. It occurs
-        when a trend that appears in the aggregate reverses when you split the data into
-        groups. It is surprisingly common in codebase metrics.
-      </p>
-
-      <p>
-        Concrete example: Team A has 20 files and improves their median complexity from
-        8 to 6. Team B has 5 files and improves from 15 to 13. Both teams improved. But
-        Team B grew from 5 files to 50 during the same period. The overall median, now
-        dominated by Team B's larger (more complex) codebase, goes <em>up</em> from 8 to
-        10 &mdash; even though every group improved.
-      </p>
-
-      <p>
-        The cause is always a shift in group sizes or compositions. The aggregate isn't
-        "wrong," but it's answering a different question than you think. You asked "are
-        things getting better?" but the aggregate is answering "what does a randomly chosen
-        file look like?" &mdash; and the mix of files changed.
-      </p>
-
-      <p>
-        This is why group-level decomposition matters. When the dashboard detects that
-        the overall trend direction disagrees with the majority of per-group trends,
-        it flags it as a potential Simpson's paradox.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> Simpson's paradox warnings appear as orange
-        alert boxes at the top. The "By group" faceted charts below each time-series
-        chart show the trend for the top 5 groups independently. If the facets all trend
-        down but the main chart trends up, that's Simpson's paradox in action &mdash; check
-        which group is growing fastest.
-      </div>
-
-      <!-- 9. Segment trends -->
-      <h2>Segment trends</h2>
-
-      <p>
-        A single OLS line across your entire history assumes the trend rate was constant.
-        That's rarely true. If you introduced a linter in 2022 or migrated to a new
-        framework in 2023, the trend before and after those events should be measured
-        separately.
-      </p>
-
-      <p>
-        When events are provided, the dashboard fits independent OLS regressions to each
-        segment between events. Each segment gets its own slope, CI, and
-        <span class="katex-inline" data-expr="R^2"></span>. This lets you answer questions
-        like: "was complexity declining before the rewrite? did it accelerate or stall
-        afterwards?"
-      </p>
-
-      <p>
-        A segment needs at least 3 months of data to produce a meaningful regression.
-        Shorter segments are skipped.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> Segment trends are computed when you supply an
-        <code>events.json</code> file to the aggregator. The event markers (dashed vertical
-        lines) on each chart show where the segments begin and end.
-      </div>
-
-      <!-- 10. Hotspot scores -->
-      <h2>Hotspot scores</h2>
-
-      <p>
-        A file can be complex without being a problem &mdash; if nobody touches it. A
-        hotspot score captures the intersection of complexity and change activity:
-      </p>
-
-      <div class="equation" data-display-expr="\text{hotspot} = \text{commits} \times \text{max\_cognitive\_complexity}"></div>
-
-      <p>
-        A file with complexity 30 that gets changed 5 times a month (score: 150) is a
-        much bigger risk than a file with complexity 50 that hasn't been touched in a year
-        (score: 0 for that month). The multiplicative model means both factors must be
-        present &mdash; high complexity alone or high churn alone won't score highly.
-      </p>
-
-      <p>
-        The dashboard tracks P90 and median hotspot scores over time, and flags files
-        that appear in the top 20 hotspots for 3 or more months as "persistent hotspots."
-        These are your highest-leverage refactoring targets: complex code that the team
-        keeps having to work in.
-      </p>
-
-      <div class="dashboard-callout">
-        <strong>On the dashboard:</strong> The hotspot score trend chart shows P90 and
-        median scores over time. The persistent hotspots table lists chronic offenders.
-        The hotspot scatter plot maps commits (x-axis) against complexity (y-axis) for a
-        selected month &mdash; the top-right quadrant is where you should focus refactoring effort.
-      </div>
-
+    <div class="varve-gallery">
+      <figure>
+        <img src="img/baumkirchen.jpg"
+             alt="Varved clay near Baumkirchen, Austria" loading="lazy">
+        <figcaption>
+          Varved clay near Baumkirchen, Tyrol. Each light/dark pair is one year.
+          <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="img/sandend-bay.jpg"
+             alt="Glacial lake varves at Sandend Bay, Scotland" loading="lazy">
+        <figcaption>
+          Glacial lake varves at Sandend Bay, Scotland. Hiking pole for scale.
+          <div class="credit">Anne Burgess &middot; CC BY-SA 2.0</div>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="img/baumkirchen-macro.jpg"
+             alt="Close-up of varved clay" loading="lazy">
+        <figcaption>
+          Close-up. The broken section is about 1&nbsp;cm thick.
+          <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="img/brazil-varvito.jpg"
+             alt="280-million-year-old varvite in Brazil" loading="lazy">
+        <figcaption>
+          Permian varvite (~280 Mya) at Parque Geol&oacute;gico do Varvito, Itu, Brazil.
+          <div class="credit">Ricardo Dagnino &middot; CC BY-SA 4.0</div>
+        </figcaption>
+      </figure>
     </div>
-  </div>
 
-  <div id="tab-why-varves" class="tab-content">
-    <div class="why-varves">
+    <h2>Why the name</h2>
+    <p>
+      This tool takes monthly snapshots of a codebase and stacks them up. Each snapshot is a
+      layer, and the layers add up over months and years. Things you can&rsquo;t see in any
+      single snapshot show up in the stack.
+    </p>
 
-      <h2>Varves</h2>
-      <p>
-        A <strong>varve</strong> is a yearly layer of sediment in a lake. You get a light band
-        from the silt that washes in during spring snowmelt and a dark band from the clay that
-        settles out over winter. The word is Swedish &mdash; <em>varv</em>, meaning a turn or
-        a layer.
-      </p>
-      <p>
-        They&rsquo;re essentially tree rings in mud. Geologists have been counting them to
-        date things since the 1880s.
-      </p>
-
-      <div class="varve-gallery">
-        <figure>
-          <img src="img/baumkirchen.jpg"
-               alt="Varved clay near Baumkirchen, Austria" loading="lazy">
-          <figcaption>
-            Varved clay near Baumkirchen, Tyrol. Each light/dark pair is one year.
-            <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
-          </figcaption>
-        </figure>
-        <figure>
-          <img src="img/sandend-bay.jpg"
-               alt="Glacial lake varves at Sandend Bay, Scotland" loading="lazy">
-          <figcaption>
-            Glacial lake varves at Sandend Bay, Scotland. Hiking pole for scale.
-            <div class="credit">Anne Burgess &middot; CC BY-SA 2.0</div>
-          </figcaption>
-        </figure>
-        <figure>
-          <img src="img/baumkirchen-macro.jpg"
-               alt="Close-up of varved clay" loading="lazy">
-          <figcaption>
-            Close-up. The broken section is about 1&nbsp;cm thick.
-            <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
-          </figcaption>
-        </figure>
-        <figure>
-          <img src="img/brazil-varvito.jpg"
-               alt="280-million-year-old varvite in Brazil" loading="lazy">
-          <figcaption>
-            Permian varvite (~280 Mya) at Parque Geol&oacute;gico do Varvito, Itu, Brazil.
-            <div class="credit">Ricardo Dagnino &middot; CC BY-SA 4.0</div>
-          </figcaption>
-        </figure>
-      </div>
-
-      <h2>Why the name</h2>
-      <p>
-        This tool takes monthly snapshots of a codebase and stacks them up. Each snapshot is a
-        layer, and the layers add up over months and years. Things you can&rsquo;t see in any
-        single snapshot show up in the stack.
-      </p>
-
-      <div class="varve-gallery">
-        <figure>
-          <img src="img/de-geer-diagram.png"
-               alt="De Geer's varve correlation diagrams, 1912" loading="lazy">
-          <figcaption>
-            Gerard De Geer&rsquo;s varve correlation diagrams (1912). He matched layer-thickness
-            patterns across distant sites to build a 12,000-year chronology.
-            <div class="credit">Gerard De Geer &middot; Public domain</div>
-          </figcaption>
-        </figure>
-        <figure>
-          <img src="img/brandenburg.jpg"
-               alt="Varved clay in Brandenburg, Germany" loading="lazy">
-          <figcaption>
-            ~20,000-year-old varved clay in a pit in Brandenburg, Germany.
-            <div class="credit">Grabenstedt &middot; CC BY-SA 3.0</div>
-          </figcaption>
-        </figure>
-      </div>
-
+    <div class="varve-gallery">
+      <figure>
+        <img src="img/de-geer-diagram.png"
+             alt="De Geer's varve correlation diagrams, 1912" loading="lazy">
+        <figcaption>
+          Gerard De Geer&rsquo;s varve correlation diagrams (1912). He matched layer-thickness
+          patterns across distant sites to build a 12,000-year chronology.
+          <div class="credit">Gerard De Geer &middot; Public domain</div>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="img/brandenburg.jpg"
+             alt="Varved clay in Brandenburg, Germany" loading="lazy">
+        <figcaption>
+          ~20,000-year-old varved clay in a pit in Brandenburg, Germany.
+          <div class="credit">Grabenstedt &middot; CC BY-SA 3.0</div>
+        </figcaption>
+      </figure>
     </div>
   </div>
 
@@ -2609,29 +2313,65 @@ function chartNewcomerTimeline(data) {
 // Section builder helper
 // =========================================================================
 
-function section(title, description, chartContent) {
+function section(title, description, chartContent, methodBox) {
   const sec = document.createElement("section");
   sec.className = "chart-section";
 
-  const h2 = document.createElement("h2");
-  h2.textContent = title;
-  sec.appendChild(h2);
-
-  const desc = document.createElement("div");
-  desc.className = "description";
-  desc.textContent = description;
-  sec.appendChild(desc);
-
-  const container = document.createElement("div");
-  container.className = "chart-container";
-  if (chartContent instanceof Node) {
-    container.appendChild(chartContent);
-  } else {
-    container.textContent = chartContent;
+  if (title) {
+    const h2 = document.createElement("h2");
+    h2.textContent = title;
+    sec.appendChild(h2);
   }
-  sec.appendChild(container);
+
+  if (description) {
+    const desc = document.createElement("div");
+    desc.className = "description";
+    // Support HTML in descriptions.
+    if (description.includes("<")) {
+      desc.innerHTML = description;
+    } else {
+      desc.textContent = description;
+    }
+    sec.appendChild(desc);
+  }
+
+  if (chartContent) {
+    const container = document.createElement("div");
+    container.className = "chart-container";
+    if (chartContent instanceof Node) {
+      container.appendChild(chartContent);
+    } else {
+      container.textContent = chartContent;
+    }
+    sec.appendChild(container);
+  }
+
+  if (methodBox) {
+    const box = document.createElement("div");
+    box.className = "method-box";
+    box.innerHTML = methodBox;
+    sec.appendChild(box);
+  }
 
   return sec;
+}
+
+function chapter(title, intro) {
+  const div = document.createElement("div");
+  div.className = "chapter-heading";
+  const h2 = document.createElement("h2");
+  h2.textContent = title;
+  div.appendChild(h2);
+  if (intro) {
+    const p = document.createElement("p");
+    if (intro.includes("<")) {
+      p.innerHTML = intro;
+    } else {
+      p.textContent = intro;
+    }
+    div.appendChild(p);
+  }
+  return div;
 }
 
 // =========================================================================
@@ -2807,9 +2547,6 @@ async function render() {
   loadingEl.style.display = "none";
   appEl.style.display = "block";
 
-  // Render events timeline tab
-  renderEventsTimeline(fullData);
-
   const allMonths = fullData.months.map((m) => m.month);
 
   // Date range state
@@ -2868,94 +2605,197 @@ async function render() {
     const monthCount = data.months.length;
     rangeInfo.textContent = `${monthCount} months`;
 
-    // Stats bar
+    // ── Chapter 1: What does this codebase look like today? ──────────
+
+    chartArea.appendChild(chapter(
+      "What does this codebase look like today?",
+      "A snapshot of the current state. How big is the codebase, how complex are its files, and where is the complexity concentrated?"
+    ));
+
     const statsBar = document.createElement("div");
     statsBar.className = "stats-bar";
     statsBar.innerHTML = renderStats(data);
     chartArea.appendChild(statsBar);
 
-    // Simpson's paradox warnings (if any)
-    const warnings = simpsonsWarnings(data);
-    if (warnings) chartArea.appendChild(warnings);
+    chartArea.appendChild(section(
+      "Complexity trajectories",
+      "The 10 most complex files right now. Red means getting worse, green means improving.",
+      chartSparklines(data)
+    ));
 
-    // Charts
+    // ── Chapter 2: How has it changed over time? ─────────────────────
+
+    chartArea.appendChild(chapter(
+      "How has it changed over time?",
+      "Monthly snapshots stacked up to reveal trends. Each chart has toggles for a rolling average (smooths noise), a trend line (shows direction), and confidence bands (shows certainty)."
+    ));
+
     chartArea.appendChild(section(
       "Codebase growth",
-      "Total lines of code over time. Dashed orange line tracks file count (scaled). Look for acceleration or plateaus.",
-      chartGrowth(data)
+      "Total lines of code. The dashed orange line tracks file count, scaled to fit the same axis.",
+      chartGrowth(data),
+      "<strong>Trend lines</strong> fit a straight line (OLS regression) through the data. The slope tells you the rate of change per month. Below the chart, the annotation shows the slope, its 95% confidence interval, and R\u00B2 (how much of the variation follows the trend vs. noise). If the CI includes zero, the trend is indistinguishable from flat."
     ));
 
     chartArea.appendChild(section(
       "Complexity trend",
-      "Median, P90, and P99 of per-file max cognitive complexity. A rising P90 with stable median suggests new complex files being added.",
-      chartComplexity(data)
+      "Median, P90, and P99 of per-file max cognitive complexity. The shaded band spans median to P90. A rising P90 with stable median means new complex files are being added, but most of the codebase is fine.",
+      chartComplexity(data),
+      "<strong>Rolling averages</strong> smooth each point by averaging it with its recent neighbours (3-month window). Useful when a large refactor or feature push causes a one-month spike. The tradeoff is lag: a real shift in March won\u2019t fully show until May."
     ));
 
     chartArea.appendChild(section(
       "Type discipline",
-      "Explicit 'any' type annotations per 1000 lines. A downward trend indicates improving type coverage.",
-      chartTypeDiscipline(data)
-    ));
-
-    chartArea.appendChild(section(
-      "Code churn",
-      "Monthly file additions (up) and removals (down). High sustained churn may indicate instability or active refactoring.",
-      chartChurn(data)
-    ));
-
-    chartArea.appendChild(section(
-      "Complexity distribution",
-      "How per-file max complexity is distributed at selected snapshots. Watch for a thickening right tail.",
-      chartDistributions(data)
+      "Explicit <code>any</code> type annotations per 1,000 lines of code. Lower is better.",
+      chartTypeDiscipline(data),
+      "<strong>Confidence intervals</strong> give a range of plausible values, not a single estimate. The bands here are computed by bootstrap: resample the files 1,000 times with replacement, compute the statistic on each resample, and take the 2.5th and 97.5th percentiles. A narrow band means the estimate is stable; a wide one means don\u2019t read too much into small movements."
     ));
 
     chartArea.appendChild(section(
       "Module coupling",
-      "Average imports and reverse-imports per file. Rising coupling increases the blast radius of changes.",
+      "Average imports and reverse-imports (imported-by) per file. When coupling rises, individual changes affect more files.",
       chartCoupling(data)
     ));
 
+    // ── Chapter 3: Where is the complexity concentrated? ─────────────
+
+    chartArea.appendChild(chapter(
+      "Where is the complexity concentrated?",
+      "Averages hide the shape of the data. Two codebases can share the same median complexity while having completely different distributions. This section shows the full picture."
+    ));
+
     chartArea.appendChild(section(
-      "Change volume over time",
-      "Lines added (green, above) and removed (red, below) per month. Dashed yellow line tracks commit count on a scaled axis.",
+      "Complexity distribution",
+      "Histograms of per-file max complexity at selected snapshots. Most files are simple; the interesting question is how long the right tail is and whether it\u2019s growing.",
+      chartDistributions(data),
+      "<strong>Median vs. mean.</strong> The median is the midpoint: half the files are above, half below. The mean is pulled toward outliers. When they diverge, a few extreme files are dragging the average up. The P90 tells you what the worst 10% look like. Together, these three numbers describe the shape without needing the full histogram."
+    ));
+
+    // ── Chapter 4: What is changing, and how fast? ───────────────────
+
+    chartArea.appendChild(chapter(
+      "What is changing, and how fast?",
+      "Code churn measures the volume of change: files added and removed, lines written and deleted, and who is doing the work."
+    ));
+
+    chartArea.appendChild(section(
+      "Code churn",
+      "Monthly file additions (above the axis) and removals (below). Sustained high churn may indicate instability or active refactoring.",
+      chartChurn(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Change volume",
+      "Lines added (green) and removed (red) per month. The dashed yellow line tracks commit count on a separate scale.",
       chartChangeVolume(data)
+    ));
+
+    // ── Chapter 5: Which files keep causing trouble? ─────────────────
+
+    chartArea.appendChild(chapter(
+      "Which files keep causing trouble?",
+      "A complex file that nobody touches is tech debt. A complex file that changes every sprint is a risk. Hotspot scores multiply complexity by churn to find files that are both complex and frequently modified."
     ));
 
     chartArea.appendChild(section(
       "Hotspot score trend",
-      "P90 and median hotspot scores (commits \u00D7 complexity) over time. Rising P90 means your worst maintenance burdens are growing.",
-      chartHotspotTrend(data)
+      "P90 and median hotspot scores (commits \u00D7 complexity) over time. A rising P90 means the worst maintenance burdens are growing.",
+      chartHotspotTrend(data),
+      "<strong>Hotspot score</strong> = commits \u00D7 max cognitive complexity. Both factors must be present to score highly. A complexity-50 file untouched for a year scores 0 that month. A complexity-30 file changed 5 times scores 150."
     ));
 
     chartArea.appendChild(section(
       "Persistent hotspots",
-      "Files appearing in the top 20 hotspots for 3 or more months. These are your highest-priority refactoring targets.",
+      "Files that have appeared in the top 20 hotspots for 3 or more months. These are the highest-leverage refactoring targets: complex code the team keeps having to work in.",
       chartPersistentHotspots(data)
     ));
 
     chartArea.appendChild(section(
-      "Hotspot scatter plot",
-      "Each dot is a file: x = commits (churn), y = cognitive complexity. Dot size reflects lines added. Top-right quadrant files need attention.",
+      "Hotspot scatter",
+      "Each dot is a file. X-axis: commits. Y-axis: cognitive complexity. Dot size: lines added. Files in the top-right quadrant are both complex and frequently changed.",
       chartHotspotScatter(data)
     ));
 
     chartArea.appendChild(section(
       "Complexity leaderboard",
-      "Bump chart showing rank positions of top complex files over time. Lines fade when a file leaves the top 10. Chronic residents are your biggest risks.",
+      "Rank positions of the top complex files over time. Lines fade when a file leaves the top 10.",
       chartBumpChart(data)
     ));
 
     chartArea.appendChild(section(
-      "Complexity trajectories",
-      "Sparklines for the current top 10 most complex files. Red = getting worse, green = improving. Shows whether today\u2019s worst offenders are trending in the right direction.",
-      chartSparklines(data)
-    ));
-
-    chartArea.appendChild(section(
       "Newcomer timeline",
-      "Each dot marks a file entering the complexity top 10. Larger red dots are still in the top 10 today. Clusters suggest periods of quality regression.",
+      "Each dot marks a file entering the complexity top 10. Large red dots are still there. Clusters suggest periods where quality slipped.",
       chartNewcomerTimeline(data)
     ));
+
+    // ── Chapter 6: Did that change actually help? ────────────────────
+
+    const hasEvents = data.events && data.events.length > 0;
+    const hasEffectSizes = data.effect_sizes && (
+      data.effect_sizes.first_vs_last ||
+      (data.effect_sizes.per_event && data.effect_sizes.per_event.length > 0)
+    );
+
+    if (hasEvents || hasEffectSizes) {
+      chartArea.appendChild(chapter(
+        "Did that change actually help?",
+        "Events mark known interventions: migrations, rewrites, new tools. This section measures whether things actually shifted, and by how much."
+      ));
+
+      if (hasEffectSizes) {
+        const effectDiv = document.createElement("div");
+        const fvl = data.effect_sizes.first_vs_last;
+        if (fvl) {
+          const d = fvl.cohens_d;
+          const label = Math.abs(d) < 0.2 ? "negligible" : Math.abs(d) < 0.5 ? "small" : Math.abs(d) < 0.8 ? "medium" : "large";
+          const p = document.createElement("p");
+          p.className = "description";
+          p.innerHTML = `First snapshot vs. last: Cohen\u2019s <em>d</em> = ${d.toFixed(2)} (${label} effect). ` +
+            (Math.abs(d) < 0.2
+              ? "The complexity distribution has not meaningfully shifted."
+              : d < 0 ? "Complexity has decreased." : "Complexity has increased.");
+          effectDiv.appendChild(p);
+        }
+        chartArea.appendChild(section(
+          null, null, effectDiv,
+          "<strong>Cohen\u2019s <em>d</em></strong> measures the size of a difference in practical terms: the gap between two group means, divided by their pooled standard deviation. " +
+          "Benchmarks: |<em>d</em>| < 0.2 is negligible, \u22480.2 is small, \u22480.5 is medium, \u22650.8 is large. " +
+          "With enough data, any difference passes a significance test. Cohen\u2019s <em>d</em> tells you whether the difference matters."
+        ));
+      }
+
+      if (hasEvents) {
+        const timeline = document.createElement("div");
+        renderEventsTimeline(data, timeline);
+        chartArea.appendChild(section(
+          "Events",
+          null,
+          timeline
+        ));
+      }
+    }
+
+    // ── Chapter 7: Is the big picture hiding something? ──────────────
+
+    const hasGroups = data.groups && data.groups.length > 0;
+    const hasWarnings = data.simpsons_paradox_warnings && data.simpsons_paradox_warnings.length > 0;
+
+    if (hasGroups || hasWarnings) {
+      chartArea.appendChild(chapter(
+        "Is the big picture hiding something?",
+        "Aggregate trends can reverse when you split by group. This happens when group sizes shift: every team improves, but the overall number goes up because a larger, more complex group grew fastest. This is Simpson\u2019s paradox."
+      ));
+
+      if (hasWarnings) {
+        const warnings = simpsonsWarnings(data);
+        if (warnings) chartArea.appendChild(warnings);
+      }
+    }
+
+    // ── Appendix ─────────────────────────────────────────────────────
+
+    const appendix = document.getElementById("appendix-why");
+    if (appendix) appendix.style.display = "block";
   }
 
   startSelect.addEventListener("change", () => {
@@ -2982,21 +2822,29 @@ async function render() {
 }
 
 // =========================================================================
-// Presentation mode toggle
+// Fullscreen toggle
 // =========================================================================
 
-document.getElementById("btn-presentation").addEventListener("click", () => {
-  document.body.classList.toggle("presentation");
-  const btn = document.getElementById("btn-presentation");
-  btn.textContent = document.body.classList.contains("presentation") ? "Exit" : "Present";
-});
+{
+  const btn = document.getElementById("btn-fullscreen");
+  btn.addEventListener("click", () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen();
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    btn.textContent = document.fullscreenElement ? "Exit fullscreen" : "Fullscreen";
+  });
+}
 
 // =========================================================================
 // Events timeline rendering
 // =========================================================================
 
-function renderEventsTimeline(data) {
-  const container = document.getElementById("events-timeline");
+function renderEventsTimeline(data, container) {
+  if (!container) container = document.getElementById("events-timeline");
   if (!container) return;
 
   const events = data?.events;
@@ -3058,39 +2906,6 @@ function renderEventsTimeline(data) {
   }
 
   container.appendChild(timeline);
-}
-
-// =========================================================================
-// Tab switching
-// =========================================================================
-
-{
-  const tabBar = document.getElementById("tab-bar");
-  const scrollPositions = new Map();
-
-  tabBar.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-tab]");
-    if (!btn) return;
-    const target = btn.dataset.tab;
-
-    // Save scroll position of current tab
-    const currentBtn = tabBar.querySelector("button.active");
-    if (currentBtn) {
-      scrollPositions.set(currentBtn.dataset.tab, window.scrollY);
-    }
-
-    // Toggle active states
-    for (const b of tabBar.querySelectorAll("button")) b.classList.remove("active");
-    btn.classList.add("active");
-
-    for (const pane of document.querySelectorAll(".tab-content")) {
-      pane.classList.toggle("active", pane.id === `tab-${target}`);
-    }
-
-    // Restore scroll position for target tab
-    const saved = scrollPositions.get(target);
-    window.scrollTo(0, saved ?? 0);
-  });
 }
 
 // =========================================================================
