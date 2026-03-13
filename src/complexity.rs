@@ -45,7 +45,7 @@ impl<'a> Visit<'a> for TopLevelFunctionFinder {
     fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
         if self.depth == 0 {
             // Top-level function: compute its complexity.
-            let complexity = compute_body_complexity(it.body.as_ref().map(|v| &**v));
+            let complexity = compute_body_complexity(it.body.as_deref());
             self.complexities.push(complexity);
             // Don't recurse further — compute_body_complexity handles the full subtree.
             // But we do need to skip nested functions found by the default walk,
@@ -148,7 +148,7 @@ impl ComplexityWalker {
             Statement::ExportDefaultDeclaration(d) => {
                 match &d.declaration {
                     ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
-                        self.walk_nested_function(f.body.as_ref().map(|v| &**v));
+                        self.walk_nested_function(f.body.as_deref());
                     }
                     ExportDefaultDeclarationKind::ArrowFunctionExpression(a) => {
                         self.walk_nested_arrow(&a.body);
@@ -181,7 +181,7 @@ impl ComplexityWalker {
                 }
             }
             Declaration::FunctionDeclaration(f) => {
-                self.walk_nested_function(f.body.as_ref().map(|v| &**v));
+                self.walk_nested_function(f.body.as_deref());
             }
             Declaration::ClassDeclaration(c) => self.walk_class_body(&c.body),
             _ => {}
@@ -192,7 +192,7 @@ impl ComplexityWalker {
         for element in &body.body {
             match element {
                 ClassElement::MethodDefinition(m) => {
-                    self.walk_nested_function(m.value.body.as_ref().map(|v| &**v));
+                    self.walk_nested_function(m.value.body.as_deref());
                 }
                 ClassElement::PropertyDefinition(p) => {
                     if let Some(val) = &p.value {
@@ -393,7 +393,7 @@ impl ComplexityWalker {
 
             // Nested function: increases nesting, contributes to enclosing complexity.
             Expression::FunctionExpression(f) => {
-                self.walk_nested_function(f.body.as_ref().map(|v| &**v));
+                self.walk_nested_function(f.body.as_deref());
             }
             Expression::ArrowFunctionExpression(a) => {
                 self.walk_nested_arrow(&a.body);

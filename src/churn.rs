@@ -4,53 +4,11 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use git2::{DiffOptions, Repository, Sort};
 use globset::GlobSet;
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 
+use crate::git_utils::YearMonth;
 use crate::types::{ChurnInterval, ChurnReport, FileChurn};
 use crate::walk;
-
-/// Parsed YYYY-MM value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct YearMonth {
-    year: i32,
-    month: u32,
-}
-
-impl YearMonth {
-    fn parse(s: &str) -> Result<Self> {
-        let parts: Vec<&str> = s.split('-').collect();
-        anyhow::ensure!(parts.len() == 2, "expected YYYY-MM format, got {s:?}");
-        let year: i32 = parts[0].parse().context("invalid year")?;
-        let month: u32 = parts[1].parse().context("invalid month")?;
-        anyhow::ensure!((1..=12).contains(&month), "month must be 1-12, got {month}");
-        Ok(YearMonth { year, month })
-    }
-
-    fn to_string(&self) -> String {
-        format!("{:04}-{:02}", self.year, self.month)
-    }
-
-    /// Return the first day of this month as a Unix timestamp (UTC midnight).
-    fn first_day_timestamp(&self) -> i64 {
-        use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
-        let date = NaiveDate::from_ymd_opt(self.year, self.month, 1).unwrap();
-        let dt = date.and_time(NaiveTime::MIN);
-        Utc.from_utc_datetime(&dt).timestamp()
-    }
-
-    fn next(&self) -> YearMonth {
-        if self.month == 12 {
-            YearMonth {
-                year: self.year + 1,
-                month: 1,
-            }
-        } else {
-            YearMonth {
-                year: self.year,
-                month: self.month + 1,
-            }
-        }
-    }
-}
 
 /// Accumulates per-file stats while walking commits.
 #[derive(Debug, Default)]
@@ -68,6 +26,18 @@ pub fn run(
     since: &str,
     until: &str,
     extra_excludes: &[String],
+) -> Result<ChurnReport> {
+    run_with_progress(repo_path, branch, since, until, extra_excludes, None)
+}
+
+/// Run the churn analysis, optionally registering progress bars on a `MultiProgress`.
+pub fn run_with_progress(
+    repo_path: &Path,
+    branch: &str,
+    since: &str,
+    until: &str,
+    extra_excludes: &[String],
+    mp: Option<&MultiProgress>,
 ) -> Result<ChurnReport> {
     let repo = Repository::open(repo_path).context("failed to open git repository")?;
     let exclusions = walk::build_exclusion_set(extra_excludes)?;
@@ -98,19 +68,62 @@ pub fn run(
 
     let earliest_ts = since_ym.first_day_timestamp();
     let mut branch_commits: Vec<(git2::Oid, i64)> = Vec::new();
+
+    let revwalk_spinner = {
+        let pb = ProgressBar::new_spinner()
+            .with_style(
+                ProgressStyle::with_template("{spinner:.cyan} {msg}")
+                    .unwrap()
+                    .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]),
+            )
+            .with_message("Collecting commits…");
+        match mp {
+            Some(m) => m.add(pb),
+            None => pb,
+        }
+    };
+    revwalk_spinner.enable_steady_tick(std::time::Duration::from_millis(80));
+
     for oid_result in revwalk {
         let oid = oid_result?;
         let commit = repo.find_commit(oid)?;
         let ts = commit.time().seconds();
         if ts < earliest_ts {
-            // Keep one commit before the range for boundary detection, then stop.
             branch_commits.push((oid, ts));
             break;
         }
         branch_commits.push((oid, ts));
+        if branch_commits.len().is_multiple_of(500) {
+            revwalk_spinner.set_message(format!("Collecting commits… {}", branch_commits.len()));
+        }
     }
     // Oldest first.
     branch_commits.reverse();
+    revwalk_spinner.finish_with_message(format!("Collected {} commits", branch_commits.len()));
+
+    // Count total commits in range for the progress bar.
+    let range_start = since_ym.first_day_timestamp();
+    let range_end = until_ym.next().first_day_timestamp();
+    let total_commits_in_range = branch_commits
+        .iter()
+        .filter(|(_, ts)| *ts >= range_start && *ts < range_end)
+        .count();
+
+    let pb = {
+        let pb = ProgressBar::new(total_commits_in_range as u64)
+            .with_style(
+                ProgressStyle::with_template(
+                    "{bar:40.cyan/dim} {pos}/{len} commits  {prefix}{msg}  [{elapsed_precise}]",
+                )
+                .unwrap()
+                .progress_chars("━╸─"),
+            )
+            .with_prefix("churn ");
+        match mp {
+            Some(m) => m.add(pb),
+            None => pb,
+        }
+    };
 
     // Walk each monthly interval.
     let mut intervals = Vec::new();
@@ -119,11 +132,13 @@ pub fn run(
         let interval_start = current.first_day_timestamp();
         let interval_end = current.next().first_day_timestamp();
 
+        pb.set_message(current.to_string());
         let interval =
-            compute_interval(&repo, &branch_commits, &exclusions, &current, interval_start, interval_end)?;
+            compute_interval(&repo, &branch_commits, &exclusions, &current, interval_start, interval_end, &pb)?;
         intervals.push(interval);
         current = current.next();
     }
+    pb.finish_with_message("done");
 
     Ok(ChurnReport {
         generated_at: chrono::Utc::now().to_rfc3339(),
@@ -140,6 +155,7 @@ fn compute_interval(
     ym: &YearMonth,
     interval_start: i64,
     interval_end: i64,
+    pb: &ProgressBar,
 ) -> Result<ChurnInterval> {
     // Find commits in this interval.
     let commits_in_interval: Vec<git2::Oid> = branch_commits
@@ -151,14 +167,14 @@ fn compute_interval(
     // Boundary commits: last commit before interval start, last commit before interval end.
     let start_commit = branch_commits
         .iter()
-        .filter(|(_, ts)| *ts < interval_start)
-        .last()
+        .rev()
+        .find(|(_, ts)| *ts < interval_start)
         .map(|(oid, _)| oid.to_string());
 
     let end_commit = branch_commits
         .iter()
-        .filter(|(_, ts)| *ts < interval_end)
-        .last()
+        .rev()
+        .find(|(_, ts)| *ts < interval_end)
         .map(|(oid, _)| oid.to_string());
 
     if commits_in_interval.is_empty() {
@@ -174,10 +190,11 @@ fn compute_interval(
     let mut accum: HashMap<String, FileAccum> = HashMap::new();
 
     for &oid in &commits_in_interval {
+        pb.inc(1);
         let commit = match repo.find_commit(oid) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("warning: cannot read commit {oid}: {e}");
+                pb.suspend(|| eprintln!("warning: cannot read commit {oid}: {e}"));
                 continue;
             }
         };
@@ -193,7 +210,7 @@ fn compute_interval(
             match commit.parent(0) {
                 Ok(p) => p.tree().ok(),
                 Err(e) => {
-                    eprintln!("warning: cannot get parent of {oid}: {e}");
+                    pb.suspend(|| eprintln!("warning: cannot get parent of {oid}: {e}"));
                     continue;
                 }
             }
@@ -204,7 +221,7 @@ fn compute_interval(
         let commit_tree = match commit.tree() {
             Ok(t) => t,
             Err(e) => {
-                eprintln!("warning: cannot get tree for {oid}: {e}");
+                pb.suspend(|| eprintln!("warning: cannot get tree for {oid}: {e}"));
                 continue;
             }
         };
@@ -217,7 +234,7 @@ fn compute_interval(
         ) {
             Ok(d) => d,
             Err(e) => {
-                eprintln!("warning: cannot diff commit {oid}: {e}");
+                pb.suspend(|| eprintln!("warning: cannot diff commit {oid}: {e}"));
                 continue;
             }
         };
@@ -245,12 +262,10 @@ fn compute_interval(
             let mut lines_added: usize = 0;
             let mut lines_removed: usize = 0;
 
-            if let Ok(patch) = git2::Patch::from_diff(&diff, delta_idx) {
-                if let Some(patch) = patch {
-                    let (_, adds, dels) = patch.line_stats().unwrap_or((0, 0, 0));
-                    lines_added = adds;
-                    lines_removed = dels;
-                }
+            if let Ok(Some(patch)) = git2::Patch::from_diff(&diff, delta_idx) {
+                let (_, adds, dels) = patch.line_stats().unwrap_or((0, 0, 0));
+                lines_added = adds;
+                lines_removed = dels;
             }
 
             let entry = accum.entry(path_str).or_default();

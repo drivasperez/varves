@@ -1,8 +1,8 @@
 // r[impl output.json-format]
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Metrics computed for a single TypeScript file.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileMetrics {
     /// Path relative to the project root.
     pub file: String,
@@ -25,7 +25,7 @@ pub struct FileMetrics {
 }
 
 /// Top-level project metrics output.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ProjectMetrics {
     /// ISO 8601 timestamp of when the report was generated.
     pub generated_at: String,
@@ -52,7 +52,7 @@ pub struct RawFileMetrics {
 }
 
 /// Churn metrics for a single file within one monthly interval.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileChurn {
     /// Path relative to the repository root.
     pub file: String,
@@ -67,7 +67,7 @@ pub struct FileChurn {
 }
 
 /// Churn data for a single monthly interval.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChurnInterval {
     /// Month in YYYY-MM format.
     pub month: String,
@@ -82,7 +82,7 @@ pub struct ChurnInterval {
 }
 
 /// Top-level churn output.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ChurnReport {
     /// ISO 8601 timestamp of when the report was generated.
     pub generated_at: String,
@@ -92,6 +92,223 @@ pub struct ChurnReport {
     pub branch: String,
     /// Per-month churn intervals.
     pub intervals: Vec<ChurnInterval>,
+}
+
+// ── Snapshot (monthly snapshot file, extends ProjectMetrics with commit/month) ──
+
+/// A monthly snapshot file as written to the cache directory.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub generated_at: String,
+    pub project_root: String,
+    pub file_count: usize,
+    pub files: Vec<FileMetrics>,
+    /// The commit hash this snapshot was taken at.
+    pub commit: String,
+    /// Month in YYYY-MM format.
+    pub month: String,
+    /// If set, the snapshot is an error stub (e.g. no commit found).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+// ── Event annotations ───────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventAnnotation {
+    pub date: String,
+    pub label: String,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub event_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+// ── Aggregate output types ──────────────────────────────────────────
+
+use std::collections::HashMap;
+use crate::stats::{ConfidenceInterval, HistogramBin, TrendLine};
+
+/// Top-level aggregated output.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AggregatedOutput {
+    pub generated_at: String,
+    pub months: Vec<MonthAggregate>,
+    pub distributions: HashMap<String, Vec<HistogramBin>>,
+    pub events: Vec<EventAnnotation>,
+    pub persistent_hotspots: Vec<PersistentHotspot>,
+    pub complexity_leaderboard: Vec<LeaderboardEntry>,
+    pub trends: HashMap<String, TrendLine>,
+    pub segment_trends: HashMap<String, Vec<SegmentTrend>>,
+    pub effect_sizes: EffectSizes,
+    pub groups: Vec<GroupData>,
+    pub simpsons_paradox_warnings: Vec<SimpsonsParadoxWarning>,
+}
+
+/// Per-month aggregated data.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonthAggregate {
+    pub month: String,
+    pub commit: String,
+    pub file_count: usize,
+
+    pub total_loc: usize,
+    pub total_blank_lines: usize,
+    pub total_functions: usize,
+    pub total_any_count: usize,
+    pub any_per_kloc: f64,
+
+    pub complexity_median: f64,
+    pub complexity_p90: f64,
+    pub complexity_p99: f64,
+    pub complexity_mean: f64,
+
+    pub avg_imports_per_file: f64,
+    pub avg_imported_by_per_file: f64,
+
+    pub new_files: Option<usize>,
+    pub removed_files: Option<usize>,
+    pub surviving_files: Option<usize>,
+    pub churn_ratio: Option<f64>,
+
+    pub total_commits: Option<usize>,
+    pub files_changed: Option<usize>,
+    pub total_lines_added: Option<usize>,
+    pub total_lines_removed: Option<usize>,
+    pub change_volume: Option<usize>,
+
+    pub top_hotspots: Option<Vec<HotspotEntry>>,
+    pub hotspot_summary: Option<HotspotSummary>,
+
+    pub top_complex_files: Vec<TopComplexFile>,
+    pub leaderboard_newcomers: Vec<LeaderboardNewcomer>,
+    pub leaderboard_departures: Vec<LeaderboardDeparture>,
+
+    pub rolling_avg: HashMap<String, Option<f64>>,
+    pub ci: HashMap<String, Option<ConfidenceInterval>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TopComplexFile {
+    pub file: String,
+    pub max_cognitive_complexity: u32,
+    pub avg_cognitive_complexity: f64,
+    pub loc: usize,
+    pub functions: usize,
+    pub any_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotspotEntry {
+    pub file: String,
+    pub commits: usize,
+    pub lines_added: usize,
+    pub lines_removed: usize,
+    pub distinct_authors: usize,
+    pub max_cognitive_complexity: u32,
+    pub hotspot_score: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotspotSummary {
+    pub mean_hotspot_score: f64,
+    pub median_hotspot_score: f64,
+    pub p90_hotspot_score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardNewcomer {
+    pub file: String,
+    pub complexity: u32,
+    pub rank: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardDeparture {
+    pub file: String,
+    pub complexity: u32,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistentHotspot {
+    pub file: String,
+    pub months_in_top_20: usize,
+    pub total_commits: usize,
+    pub avg_complexity: f64,
+    pub peak_hotspot_score: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardEntry {
+    pub file: String,
+    pub first_appeared: String,
+    pub last_appeared: String,
+    pub months_in_top_10: usize,
+    pub peak_rank: usize,
+    pub current_rank: Option<usize>,
+    pub current_complexity: Option<u32>,
+    pub history: Vec<LeaderboardHistoryEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardHistoryEntry {
+    pub month: String,
+    pub rank: usize,
+    pub complexity: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SegmentTrend {
+    pub segment: String,
+    pub from_month: String,
+    pub to_month: String,
+    pub slope: f64,
+    pub ci_lower: f64,
+    pub ci_upper: f64,
+    pub r_squared: f64,
+    pub n: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EffectSizes {
+    pub first_vs_last: EffectSizeEntry,
+    pub per_event: Vec<EffectSizeEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EffectSizeEntry {
+    pub label: String,
+    pub cohens_d: f64,
+    pub n_before: usize,
+    pub n_after: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupData {
+    pub group: String,
+    pub file_count: usize,
+    pub months: Vec<GroupMonthAggregate>,
+    pub trends: HashMap<String, TrendLine>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupMonthAggregate {
+    pub month: String,
+    pub file_count: usize,
+    pub total_loc: usize,
+    pub complexity_median: f64,
+    pub complexity_p90: f64,
+    pub complexity_mean: f64,
+    pub any_per_kloc: f64,
+    pub avg_imports_per_file: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SimpsonsParadoxWarning {
+    pub metric: String,
+    pub overall_direction: String,
+    pub group_directions: HashMap<String, String>,
 }
 
 impl RawFileMetrics {

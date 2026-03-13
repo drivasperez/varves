@@ -5,24 +5,27 @@
 // r[impl output.summary]
 // r[impl errors.graceful]
 
+mod aggregate;
 mod churn;
 mod complexity;
+mod embed;
+mod git_utils;
 mod import_graph;
 mod metrics;
+mod report;
+mod scan;
+mod snapshot;
+mod stats;
 mod types;
 mod walk;
 
-use std::collections::HashSet;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::Result;
 use chrono::Datelike;
 use clap::{Parser, Subcommand};
-use rayon::prelude::*;
-
-use crate::types::ProjectMetrics;
 
 /// Analyse a TypeScript codebase and output per-file quality metrics.
 #[derive(Parser, Debug)]
@@ -48,6 +51,48 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Generate a full HTML report: snapshot loop → churn → aggregate → embed.
+    Report {
+        /// Path to the git repository (defaults to current directory).
+        #[arg(long = "repo", default_value = ".")]
+        repo: PathBuf,
+
+        /// Branch to walk (defaults to main).
+        #[arg(long, default_value = "main")]
+        branch: String,
+
+        /// Earliest month in YYYY-MM format (defaults to first commit on branch).
+        #[arg(long)]
+        since: Option<String>,
+
+        /// Latest month in YYYY-MM format (defaults to current month).
+        #[arg(long)]
+        until: Option<String>,
+
+        /// Path to events.json for annotations.
+        #[arg(long)]
+        events: Option<PathBuf>,
+
+        /// Path grouping depth (default: 1).
+        #[arg(long = "group-by", default_value = "1")]
+        group_by: usize,
+
+        /// HTML output path (default: varves-report.html).
+        #[arg(long, default_value = "varves-report.html")]
+        output: PathBuf,
+
+        /// Output aggregated JSON to stdout instead of HTML.
+        #[arg(long)]
+        json: bool,
+
+        /// Snapshot cache directory (default: .varves-cache/).
+        #[arg(long = "cache-dir", default_value = ".varves-cache")]
+        cache_dir: PathBuf,
+
+        /// Number of concurrent worktrees (default: half of CPUs).
+        #[arg(long)]
+        parallelism: Option<usize>,
+    },
     /// Snapshot analysis of a TypeScript codebase.
     Scan {
         /// Path to the project root (defaults to current directory).
@@ -80,12 +125,95 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Run multi-month snapshot loop, writing per-month JSONs to cache dir.
+    Snapshot {
+        /// Path to the git repository (defaults to current directory).
+        #[arg(long = "repo", default_value = ".")]
+        repo: PathBuf,
+
+        /// Branch to walk (defaults to main).
+        #[arg(long, default_value = "main")]
+        branch: String,
+
+        /// Earliest month in YYYY-MM format.
+        #[arg(long)]
+        since: String,
+
+        /// Latest month in YYYY-MM format (defaults to current month).
+        #[arg(long)]
+        until: Option<String>,
+
+        /// Directory to write/read cached snapshots.
+        #[arg(long = "cache-dir", default_value = ".varves-cache")]
+        cache_dir: PathBuf,
+
+        /// Number of concurrent worktrees (defaults to half of CPUs).
+        #[arg(long, default_value = "4")]
+        parallelism: usize,
+    },
+    /// Aggregate per-month snapshots into a single report.
+    Aggregate {
+        /// Directory containing per-month snapshot JSON files.
+        #[arg(long = "snapshots-dir")]
+        snapshots_dir: PathBuf,
+
+        /// Path to churn JSON file.
+        #[arg(long)]
+        churn: Option<PathBuf>,
+
+        /// Path to events JSON file.
+        #[arg(long)]
+        events: Option<PathBuf>,
+
+        /// Path grouping depth (default: 1).
+        #[arg(long = "group-by", default_value = "1")]
+        group_by: usize,
+
+        /// Write JSON output to this file instead of stdout.
+        #[arg(long)]
+        output: Option<PathBuf>,
+
+        /// Inject aggregated data into an HTML file.
+        #[arg(long)]
+        embed: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Command::Report {
+            repo,
+            branch,
+            since,
+            until,
+            events,
+            group_by,
+            output,
+            json,
+            cache_dir,
+            parallelism,
+        }) => {
+            let par = parallelism.unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(|n| (n.get() / 2).max(1))
+                    .unwrap_or(4)
+            });
+            report::run_report(&report::ReportConfig {
+                repo_path: &repo,
+                branch: &branch,
+                since: since.as_deref(),
+                until: until.as_deref(),
+                events_path: events.as_deref(),
+                excludes: &cli.excludes,
+                group_by,
+                output: &output,
+                json_mode: json,
+                cache_dir: &cache_dir,
+                parallelism: par,
+            })
+        }
         Some(Command::Scan { root, json }) => run_scan(&root, &cli.excludes, json),
         Some(Command::Churn {
             repo,
@@ -100,6 +228,46 @@ fn main() -> Result<()> {
             });
             run_churn(&repo, &branch, &since, &until, &cli.excludes, output.as_deref())
         }
+        Some(Command::Snapshot {
+            repo,
+            branch,
+            since,
+            until,
+            cache_dir,
+            parallelism,
+        }) => {
+            let until_str = until.unwrap_or_else(|| {
+                let now = chrono::Utc::now();
+                format!("{:04}-{:02}", now.year(), now.month())
+            });
+            let since_ym = git_utils::YearMonth::parse(&since)?;
+            let until_ym = git_utils::YearMonth::parse(&until_str)?;
+            let start = Instant::now();
+            let snaps = snapshot::run_snapshot_loop(&snapshot::SnapshotConfig {
+                repo_path: &repo,
+                branch: &branch,
+                since: &since_ym,
+                until: &until_ym,
+                excludes: &cli.excludes,
+                cache_dir: &cache_dir,
+                parallelism,
+            })?;
+            let elapsed = start.elapsed();
+            eprintln!(
+                "Completed {} snapshots in {:.2}s",
+                snaps.len(),
+                elapsed.as_secs_f64()
+            );
+            Ok(())
+        }
+        Some(Command::Aggregate {
+            snapshots_dir,
+            churn,
+            events,
+            group_by,
+            output,
+            embed: _embed,
+        }) => run_aggregate(&snapshots_dir, churn.as_deref(), events.as_deref(), group_by, output.as_deref()),
         None => {
             // Backwards compat: no subcommand means scan.
             let root = cli.root.unwrap_or_else(|| PathBuf::from("."));
@@ -108,53 +276,21 @@ fn main() -> Result<()> {
     }
 }
 
-fn run_scan(root: &PathBuf, excludes: &[String], json: bool) -> Result<()> {
+fn run_scan(root: &Path, excludes: &[String], json: bool) -> Result<()> {
     let start = Instant::now();
 
-    let root = root.canonicalize()?;
-
-    // Discover files.
-    let files = walk::discover_files(&root, excludes)?;
-    let file_count = files.len();
-
-    // Parse files and compute metrics in parallel.
-    let raw_metrics: Vec<_> = files
-        .par_iter()
-        .filter_map(|rel_path| {
-            let abs_path = root.join(rel_path);
-            let source = match std::fs::read_to_string(&abs_path) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("warning: cannot read {}: {e}", rel_path.display());
-                    return None;
-                }
-            };
-            metrics::compute_file_metrics(rel_path, &source)
-        })
-        .collect();
-
-    // Convert to FileMetrics and build import graph.
-    let mut file_metrics: Vec<_> = raw_metrics
-        .into_iter()
-        .map(|r| r.into_file_metrics())
-        .collect();
-
-    let known_files: HashSet<String> = file_metrics.iter().map(|f| f.file.clone()).collect();
-    import_graph::resolve_import_graph(&mut file_metrics, &known_files);
-
-    // Sort by file path for deterministic output.
-    file_metrics.sort_by(|a, b| a.file.cmp(&b.file));
+    let report = scan::scan_project(root, excludes)?;
 
     let elapsed = start.elapsed();
 
     // Summary to stderr.
-    let total_loc: usize = file_metrics.iter().map(|f| f.loc).sum();
-    eprintln!("Files analysed: {file_count}");
+    let total_loc: usize = report.files.iter().map(|f| f.loc).sum();
+    eprintln!("Files analysed: {}", report.file_count);
     eprintln!("Total LOC: {total_loc}");
     eprintln!("Time elapsed: {:.2}s", elapsed.as_secs_f64());
 
     // Top 10 by max cognitive complexity.
-    let mut by_complexity = file_metrics.clone();
+    let mut by_complexity = report.files.clone();
     by_complexity.sort_by(|a, b| b.max_cognitive_complexity.cmp(&a.max_cognitive_complexity));
     eprintln!("\nTop files by max cognitive complexity:");
     for f in by_complexity.iter().take(10) {
@@ -165,12 +301,6 @@ fn run_scan(root: &PathBuf, excludes: &[String], json: bool) -> Result<()> {
 
     // JSON to stdout.
     if json {
-        let report = ProjectMetrics {
-            generated_at: chrono::Utc::now().to_rfc3339(),
-            project_root: root.to_string_lossy().into_owned(),
-            file_count: file_metrics.len(),
-            files: file_metrics,
-        };
         serde_json::to_writer_pretty(std::io::stdout(), &report)?;
         println!();
     }
@@ -178,8 +308,55 @@ fn run_scan(root: &PathBuf, excludes: &[String], json: bool) -> Result<()> {
     Ok(())
 }
 
+fn run_aggregate(
+    snapshots_dir: &Path,
+    churn_path: Option<&std::path::Path>,
+    events_path: Option<&std::path::Path>,
+    group_by: usize,
+    output: Option<&std::path::Path>,
+) -> Result<()> {
+    let start = Instant::now();
+
+    let snapshots = aggregate::load_snapshots(snapshots_dir)?;
+    eprintln!("Loaded {} snapshots", snapshots.len());
+
+    let churn = churn_path
+        .map(aggregate::load_churn)
+        .transpose()?;
+
+    let events = events_path
+        .map(aggregate::load_events)
+        .transpose()?
+        .unwrap_or_default();
+
+    let report = aggregate::aggregate_all(&snapshots, churn.as_ref(), &events, group_by)?;
+
+    let elapsed = start.elapsed();
+    eprintln!(
+        "Aggregated {} months in {:.2}s",
+        report.months.len(),
+        elapsed.as_secs_f64()
+    );
+
+    // Write JSON output.
+    match output {
+        Some(path) => {
+            let mut file = std::fs::File::create(path)?;
+            serde_json::to_writer_pretty(&mut file, &report)?;
+            writeln!(file)?;
+            eprintln!("Output written to {}", path.display());
+        }
+        None => {
+            serde_json::to_writer_pretty(std::io::stdout(), &report)?;
+            println!();
+        }
+    }
+
+    Ok(())
+}
+
 fn run_churn(
-    repo_path: &PathBuf,
+    repo_path: &Path,
     branch: &str,
     since: &str,
     until: &str,
@@ -191,24 +368,14 @@ fn run_churn(
     let repo = repo_path.canonicalize()?;
     let report = churn::run(&repo, branch, since, until, excludes)?;
 
-    // Summary to stderr.
-    for interval in &report.intervals {
-        let files_changed = interval.files.len();
-        eprintln!(
-            "{}: {} commits, {} files changed",
-            interval.month, interval.total_commits, files_changed
-        );
-        // Top 3 most-churned files.
-        for f in interval.files.iter().take(3) {
-            eprintln!(
-                "  {} ({} commits, +{}/-{})",
-                f.file, f.commits, f.lines_added, f.lines_removed
-            );
-        }
-    }
-
     let elapsed = start.elapsed();
-    eprintln!("\nTime elapsed: {:.2}s", elapsed.as_secs_f64());
+    let total_commits: usize = report.intervals.iter().map(|i| i.total_commits).sum();
+    eprintln!(
+        "{} intervals, {} total commits in {:.2}s",
+        report.intervals.len(),
+        total_commits,
+        elapsed.as_secs_f64()
+    );
 
     // Write JSON output.
     match output {

@@ -1,0 +1,3128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varves — Codebase Metrics</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js"></script>
+<style>
+  /* ------------------------------------------------------------------ */
+  /* Custom properties                                                   */
+  /* ------------------------------------------------------------------ */
+  :root {
+    --bg:            #1a1a2e;
+    --bg-card:       #16213e;
+    --bg-card-hover: #1a2745;
+    --fg:            #e0e0e0;
+    --fg-muted:      #8892a4;
+    --fg-heading:    #f0f0f0;
+    --accent-1:      #4fc3f7;  /* primary blue */
+    --accent-2:      #81c784;  /* green */
+    --accent-3:      #ff8a65;  /* orange */
+    --accent-4:      #ce93d8;  /* purple */
+    --accent-5:      #ef5350;  /* red */
+    --accent-6:      #ffd54f;  /* yellow */
+    --event-line:    #ffffff55;
+    --event-text:    #ffffffaa;
+    --font-body:     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono:     "JetBrains Mono", "Fira Code", monospace;
+    --chart-height:  340px;
+    --section-gap:   3rem;
+    --max-width:     1200px;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Reset & base                                                        */
+  /* ------------------------------------------------------------------ */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 15px; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    line-height: 1.6;
+    padding: 2rem 1.5rem 4rem;
+  }
+  .container {
+    max-width: var(--max-width);
+    margin: 0 auto;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Header                                                              */
+  /* ------------------------------------------------------------------ */
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: var(--section-gap);
+    border-bottom: 1px solid #ffffff15;
+    padding-bottom: 1.5rem;
+  }
+  header h1 {
+    font-size: 1.8rem;
+    color: var(--fg-heading);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  header .subtitle {
+    color: var(--fg-muted);
+    font-size: 0.85rem;
+  }
+  #btn-presentation {
+    background: transparent;
+    border: 1px solid var(--fg-muted);
+    color: var(--fg-muted);
+    padding: 0.3rem 0.8rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: all 0.2s;
+  }
+  #btn-presentation:hover { border-color: var(--accent-1); color: var(--accent-1); }
+
+  /* ------------------------------------------------------------------ */
+  /* Chart sections                                                      */
+  /* ------------------------------------------------------------------ */
+  section.chart-section {
+    margin-bottom: var(--section-gap);
+  }
+  section.chart-section h2 {
+    font-size: 1.15rem;
+    color: var(--fg-heading);
+    margin-bottom: 0.25rem;
+    font-weight: 600;
+  }
+  section.chart-section .description {
+    color: var(--fg-muted);
+    font-size: 0.82rem;
+    margin-bottom: 1rem;
+  }
+  .chart-container {
+    background: var(--bg-card);
+    border-radius: 8px;
+    padding: 1.5rem;
+    overflow-x: auto;
+  }
+  .chart-container svg {
+    width: 100%;
+    height: auto;
+  }
+  /* Observable Plot overrides for dark theme */
+  .chart-container [aria-label="tip"] {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .chart-container [aria-label="tip"] g rect,
+  .chart-container [aria-label="tip"] g path {
+    fill: var(--bg-card) !important;
+    stroke: #ffffff20 !important;
+  }
+  .chart-container [aria-label="tip"] g text {
+    fill: var(--fg) !important;
+  }
+  .chart-container figure { margin: 0; }
+
+  /* ------------------------------------------------------------------ */
+  /* Stats bar                                                           */
+  /* ------------------------------------------------------------------ */
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 1rem;
+    margin-bottom: var(--section-gap);
+  }
+  .stat-card {
+    background: var(--bg-card);
+    border-radius: 8px;
+    padding: 1rem 1.2rem;
+  }
+  .stat-card .label {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .stat-card .value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--fg-heading);
+    font-family: var(--font-mono);
+  }
+  .stat-card .delta {
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Distribution grid                                                   */
+  /* ------------------------------------------------------------------ */
+  .dist-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 1rem;
+  }
+  .dist-grid .dist-item {
+    background: var(--bg-card);
+    border-radius: 8px;
+    padding: 1rem 1.2rem;
+  }
+  .dist-grid .dist-item h3 {
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+    margin-bottom: 0.5rem;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Presentation mode                                                   */
+  /* ------------------------------------------------------------------ */
+  body.presentation {
+    font-size: 18px;
+  }
+  body.presentation :root {
+    --chart-height: 480px;
+  }
+  body.presentation header h1 { font-size: 2.4rem; }
+  body.presentation section.chart-section h2 { font-size: 1.5rem; }
+  body.presentation .stat-card .value { font-size: 2.2rem; }
+  body.presentation .chart-container { padding: 2rem; }
+
+  /* ------------------------------------------------------------------ */
+  /* Hotspots table                                                      */
+  /* ------------------------------------------------------------------ */
+  .hotspot-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    font-family: var(--font-mono);
+  }
+  .hotspot-table th {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 2px solid #ffffff20;
+    color: var(--fg-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .hotspot-table th:hover {
+    color: var(--accent-1);
+  }
+  .hotspot-table th .sort-arrow {
+    margin-left: 0.3em;
+    opacity: 0.4;
+  }
+  .hotspot-table th.sorted .sort-arrow {
+    opacity: 1;
+    color: var(--accent-1);
+  }
+  .hotspot-table td {
+    padding: 0.4rem 0.75rem;
+    border-bottom: 1px solid #ffffff08;
+    white-space: nowrap;
+  }
+  .hotspot-table tr:hover td {
+    background: var(--bg-card-hover);
+  }
+  .hotspot-table td:first-child {
+    max-width: 400px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--accent-1);
+  }
+  .hotspot-table td.numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Chart controls (rolling avg toggle, etc.)                          */
+  /* ------------------------------------------------------------------ */
+  .chart-controls {
+    display: flex;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .chart-controls button {
+    background: transparent;
+    border: 1px solid #ffffff20;
+    color: var(--fg-muted);
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.72rem;
+    transition: all 0.2s;
+  }
+  .chart-controls button:hover {
+    border-color: var(--accent-1);
+    color: var(--accent-1);
+  }
+  .chart-controls button.active {
+    border-color: var(--accent-1);
+    color: var(--accent-1);
+    background: rgba(79, 195, 247, 0.1);
+  }
+
+  /* Trend annotation */
+  .trend-annotation {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    margin-top: 0.4rem;
+    font-family: var(--font-mono);
+  }
+  .trend-annotation .slope-up { color: var(--accent-5); }
+  .trend-annotation .slope-down { color: var(--accent-2); }
+  .trend-annotation .slope-flat { color: var(--fg-muted); }
+
+  /* Facet grid for group breakdown */
+  .facet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+  .facet-item {
+    background: var(--bg);
+    border-radius: 6px;
+    padding: 0.75rem;
+    border: 1px solid #ffffff08;
+  }
+  .facet-item h4 {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    margin-bottom: 0.4rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Simpson's paradox warning */
+  .simpsons-warning {
+    background: rgba(255, 138, 101, 0.1);
+    border: 1px solid var(--accent-3);
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    margin-top: 1rem;
+    font-size: 0.82rem;
+  }
+  .simpsons-warning strong {
+    color: var(--accent-3);
+  }
+
+  /* Month selector for scatter plot */
+  .month-selector {
+    margin-bottom: 1rem;
+  }
+  .month-selector select {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid #ffffff20;
+    border-radius: 4px;
+    padding: 0.3rem 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+  }
+  .month-selector label {
+    color: var(--fg-muted);
+    font-size: 0.82rem;
+    margin-right: 0.5rem;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Bump chart                                                          */
+  /* ------------------------------------------------------------------ */
+  .bump-legend {
+    display: flex;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    margin-top: 0.5rem;
+  }
+  .bump-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+  }
+  .bump-legend .swatch {
+    display: inline-block;
+    width: 12px;
+    height: 3px;
+    border-radius: 1px;
+  }
+
+  /* Sparkline grid */
+  .sparkline-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.75rem;
+  }
+  .sparkline-item {
+    background: var(--bg);
+    border-radius: 6px;
+    padding: 0.75rem;
+    border: 1px solid #ffffff08;
+  }
+  .sparkline-item .sparkline-label {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-bottom: 0.3rem;
+    font-family: var(--font-mono);
+  }
+  .sparkline-item .sparkline-value {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--fg-heading);
+    font-family: var(--font-mono);
+    margin-bottom: 0.4rem;
+  }
+
+  /* Newcomer timeline */
+  .newcomer-legend {
+    display: flex;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    margin-top: 0.5rem;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Date range filter                                                   */
+  /* ------------------------------------------------------------------ */
+  .date-range-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+  }
+  .date-range-bar label {
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+  }
+  .date-range-bar select {
+    background: var(--bg-card);
+    color: var(--fg);
+    border: 1px solid #ffffff20;
+    border-radius: 4px;
+    padding: 0.3rem 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+  }
+  .date-range-bar .range-info {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    margin-left: auto;
+  }
+  .date-range-bar button {
+    background: transparent;
+    border: 1px solid #ffffff20;
+    color: var(--fg-muted);
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.72rem;
+    transition: all 0.2s;
+  }
+  .date-range-bar button:hover {
+    border-color: var(--accent-1);
+    color: var(--accent-1);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Tab bar                                                             */
+  /* ------------------------------------------------------------------ */
+  .tab-bar {
+    display: flex;
+    gap: 0;
+    margin-bottom: 2rem;
+    border-bottom: 1px solid #ffffff15;
+  }
+  .tab-bar button {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--fg-muted);
+    padding: 0.6rem 1.2rem;
+    font-size: 0.88rem;
+    font-family: var(--font-body);
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .tab-bar button:hover {
+    color: var(--fg);
+  }
+  .tab-bar button.active {
+    color: var(--fg-heading);
+    border-bottom-color: var(--accent-1);
+  }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* ------------------------------------------------------------------ */
+  /* Events timeline                                                      */
+  /* ------------------------------------------------------------------ */
+  .events-timeline {
+    max-width: 52rem;
+    position: relative;
+    padding-left: 1.5rem;
+  }
+  .events-timeline::before {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: #ffffff15;
+  }
+  .events-timeline .tl-year {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--fg-heading);
+    margin-top: 2rem;
+    margin-bottom: 0.75rem;
+    position: relative;
+  }
+  .events-timeline .tl-year:first-child {
+    margin-top: 0;
+  }
+  .events-timeline .tl-year::before {
+    content: "";
+    position: absolute;
+    left: -1.5rem;
+    top: 0.55em;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--fg-muted);
+    border: 2px solid var(--bg);
+  }
+  .events-timeline .tl-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+    position: relative;
+    font-size: 0.88rem;
+  }
+  .events-timeline .tl-item::before {
+    content: "";
+    position: absolute;
+    left: -1.5rem;
+    top: 0.45em;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 2px solid var(--bg);
+  }
+  .events-timeline .tl-item[data-type="company"]::before {
+    background: var(--accent-2);
+  }
+  .events-timeline .tl-item[data-type="ai"]::before {
+    background: var(--accent-4);
+  }
+  .events-timeline .tl-date {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+    min-width: 6rem;
+    flex-shrink: 0;
+  }
+  .events-timeline .tl-label {
+    color: var(--fg);
+  }
+  .events-timeline .tl-type {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.1em 0.4em;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .events-timeline .tl-type[data-type="company"] {
+    color: var(--accent-2);
+    background: rgba(129, 199, 132, 0.1);
+  }
+  .events-timeline .tl-type[data-type="ai"] {
+    color: var(--accent-4);
+    background: rgba(206, 147, 216, 0.1);
+  }
+  .events-legend {
+    display: flex;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+    font-size: 0.82rem;
+    color: var(--fg-muted);
+  }
+  .events-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+  }
+  .events-legend .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Statistics guide                                                     */
+  /* ------------------------------------------------------------------ */
+  .stats-guide {
+    max-width: 48rem;
+    line-height: 1.75;
+  }
+  .stats-guide .guide-intro {
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+    margin-bottom: 2.5rem;
+  }
+  .stats-guide h2 {
+    font-size: 1.2rem;
+    color: var(--fg-heading);
+    font-weight: 600;
+    margin-top: 2.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .stats-guide h2:first-of-type {
+    margin-top: 0;
+  }
+  .stats-guide p {
+    font-size: 0.88rem;
+    color: var(--fg);
+    margin-bottom: 0.75rem;
+  }
+  .stats-guide .equation {
+    background: var(--bg-card);
+    border-radius: 6px;
+    padding: 1rem 1.2rem;
+    margin: 1rem 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .stats-guide .dashboard-callout {
+    background: rgba(79, 195, 247, 0.06);
+    border: 1px solid rgba(79, 195, 247, 0.12);
+    border-radius: 6px;
+    padding: 0.6rem 1rem;
+    margin: 1rem 0 1.5rem;
+    font-size: 0.82rem;
+    color: var(--fg-muted);
+  }
+  .stats-guide .dashboard-callout strong {
+    color: var(--accent-1);
+  }
+  .stats-guide code {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    background: var(--bg-card);
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+  }
+  .stats-guide .katex { font-size: 1em; }
+  .stats-guide .equation .katex { font-size: 1.15em; }
+
+  /* ------------------------------------------------------------------ */
+  /* Why varves?                                                          */
+  /* ------------------------------------------------------------------ */
+  .why-varves {
+    max-width: 52rem;
+    line-height: 1.75;
+  }
+  .why-varves h2 {
+    color: var(--fg-heading);
+    font-size: 1.4rem;
+    margin-top: 2.5rem;
+    margin-bottom: 0.6rem;
+  }
+  .why-varves h2:first-child { margin-top: 0; }
+  .why-varves p {
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+    margin-bottom: 1rem;
+  }
+  .why-varves .varve-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1.2rem;
+    margin: 1.5rem 0 2rem;
+  }
+  .why-varves .varve-gallery figure {
+    margin: 0;
+    background: var(--bg-card);
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .why-varves .varve-gallery figure img {
+    width: 100%;
+    height: 220px;
+    object-fit: cover;
+    display: block;
+  }
+  .why-varves .varve-gallery figcaption {
+    padding: 0.6rem 0.8rem;
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+    line-height: 1.4;
+  }
+  .why-varves .varve-gallery figcaption .credit {
+    opacity: 0.6;
+    font-size: 0.68rem;
+    margin-top: 0.2rem;
+  }
+  .why-varves blockquote {
+    border-left: 3px solid var(--accent-1);
+    margin: 1.5rem 0;
+    padding: 0.8rem 1.2rem;
+    background: rgba(79, 195, 247, 0.04);
+    border-radius: 0 6px 6px 0;
+    font-style: italic;
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+  }
+  .why-varves .analogy-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.1rem 2rem;
+    margin: 1.2rem 0;
+    font-size: 0.85rem;
+  }
+  .why-varves .analogy-grid dt {
+    color: var(--fg-heading);
+    font-weight: 600;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .why-varves .analogy-grid dd {
+    color: var(--fg-muted);
+    margin: 0;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Loading / error state                                               */
+  /* ------------------------------------------------------------------ */
+  #loading {
+    text-align: center;
+    padding: 4rem;
+    color: var(--fg-muted);
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div>
+      <h1>Varves</h1>
+      <div class="subtitle">Codebase quality metrics over time</div>
+    </div>
+    <button id="btn-presentation" title="Toggle presentation mode">Present</button>
+  </header>
+
+  <div class="tab-bar" id="tab-bar">
+    <button class="active" data-tab="dashboard">Dashboard</button>
+    <button data-tab="events">Events</button>
+    <button data-tab="stats-guide">Statistics guide</button>
+    <button data-tab="why-varves">Why varves?</button>
+  </div>
+
+  <div id="tab-dashboard" class="tab-content active">
+    <div id="loading">Loading data&hellip;</div>
+    <div id="app" style="display:none"></div>
+  </div>
+
+  <div id="tab-events" class="tab-content">
+    <div id="events-timeline"></div>
+  </div>
+
+  <div id="tab-stats-guide" class="tab-content">
+    <div class="stats-guide" id="stats-guide-content">
+
+      <p class="guide-intro">
+        This dashboard uses a small number of statistical tools to distinguish real trends
+        from noise. None of them are exotic &mdash; this page explains each one.
+      </p>
+
+      <!-- 1. Why summary statistics aren't enough -->
+      <h2>Why summary statistics aren't enough</h2>
+
+      <p>
+        A median tells you the midpoint, but nothing about the spread. Two codebases can both have
+        a median cognitive complexity of 4, yet one might have every file between 2 and 6 while
+        the other swings from 0 to 45. The second codebase has a few deeply complex files that
+        will dominate your maintenance burden &mdash; the median hides them completely.
+      </p>
+
+      <p>
+        <strong>Variance</strong> measures how spread out values are. Its square root,
+        the <strong>standard deviation</strong>
+        (<span class="katex-inline" data-expr="s"></span>), is in the same units as the data,
+        which makes it easier to reason about. A standard deviation of 8 on a metric with
+        mean 10 is telling you the data is all over the place; a standard deviation of 0.5
+        means it's tightly clustered.
+      </p>
+
+      <div class="equation" data-display-expr="s = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(x_i - \bar{x})^2}"></div>
+
+      <p>
+        This is why the dashboard shows percentiles (P90, P99) alongside the median, and
+        why the distribution histograms exist at all. The median tells you what's typical;
+        the P90 tells you what the worst 10% look like; the full distribution shows you
+        the shape of the problem.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The complexity trend chart shows median, P90,
+        and P99 as separate lines with a shaded band between median and P90. The distribution
+        panel shows the full histogram at selected snapshots. Watch the right tail &mdash;
+        that's where trouble lives.
+      </div>
+
+      <!-- 2. Confidence intervals -->
+      <h2>Confidence intervals</h2>
+
+      <p>
+        A confidence interval (CI) gives you a range of plausible values for a statistic,
+        not a single point estimate. A 95% CI means: if you could repeat your measurement
+        process many times, about 95% of the intervals you'd compute would contain the true
+        value. It is not a guarantee that the true value is in this specific interval &mdash;
+        it's a statement about the procedure's reliability.
+      </p>
+
+      <p>
+        For a mean, the CI has a clean formula. With
+        <span class="katex-inline" data-expr="n"></span> observations, sample mean
+        <span class="katex-inline" data-expr="\bar{x}"></span>, and sample standard deviation
+        <span class="katex-inline" data-expr="s"></span>:
+      </p>
+
+      <div class="equation" data-display-expr="\bar{x} \;\pm\; t^*_{n-1} \;\cdot\; \frac{s}{\sqrt{n}}"></div>
+
+      <p>
+        where <span class="katex-inline" data-expr="t^*_{n-1}"></span> is the critical value
+        from the <span class="katex-inline" data-expr="t"></span>-distribution (approximately
+        1.96 for large <span class="katex-inline" data-expr="n"></span>). For medians and
+        percentiles, there's no such tidy formula &mdash; their sampling distributions
+        depend on the shape of the data. That's where bootstrapping comes in.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle "95% CI bands" on any time-series chart.
+        A narrow band means the statistic is well-pinned; a wide band means the estimate
+        is noisy and you shouldn't over-interpret small movements.
+      </div>
+
+      <!-- 3. Bootstrapping -->
+      <h2>Bootstrapping</h2>
+
+      <p>
+        Bootstrapping answers the question: "how much would this statistic change if my
+        dataset were slightly different?" You can't re-collect the data, but you can
+        simulate it. Draw <span class="katex-inline" data-expr="n"></span> values from your
+        dataset <em>with replacement</em> (some values appear twice, some not at all),
+        compute the statistic on that resample, and repeat. After 1,000 resamples, sort
+        the results and take the 2.5th and 97.5th percentiles. That's your 95% CI.
+      </p>
+
+      <p>
+        The key insight: each resample is a plausible alternative version of your dataset.
+        The spread of results across resamples approximates the uncertainty in your estimate.
+        Unlike the formula-based CI for means, bootstrapping makes no assumption about the
+        shape of the underlying distribution &mdash; it works for medians, percentiles,
+        ratios, or any statistic you can compute.
+      </p>
+
+      <p>
+        The dashboard uses a seeded pseudo-random number generator (xorshift32), so the CIs
+        are reproducible across runs.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The CI bands on complexity median, P90, mean,
+        <code>any/kLOC</code>, and average imports are all computed via bootstrap with
+        1,000 resamples per month. This is the same data behind the "95% CI bands" toggle.
+      </div>
+
+      <!-- 4. Rolling averages -->
+      <h2>Rolling averages</h2>
+
+      <p>
+        A rolling average (also called a moving average) smooths out month-to-month noise
+        by averaging each point with its recent neighbours. The dashboard uses a 3-month
+        window: the value shown at month <span class="katex-inline" data-expr="t"></span>
+        is the mean of months
+        <span class="katex-inline" data-expr="t\text{-}2"></span>,
+        <span class="katex-inline" data-expr="t\text{-}1"></span>, and
+        <span class="katex-inline" data-expr="t"></span>.
+      </p>
+
+      <div class="equation" data-display-expr="\text{rolling}_t = \frac{1}{w}\sum_{i=0}^{w-1} x_{t-i}"></div>
+
+      <p>
+        This is useful when a metric jumps around from month to month (e.g. a large refactor
+        lands in one month and skews the numbers). The rolling average reveals the underlying
+        direction without the spikes. The tradeoff: it introduces lag. A genuine shift in
+        March won't fully appear in the rolling average until May.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle "3-mo rolling avg" on any time-series chart.
+        The thicker line is the smoothed version. Compare it to the raw line &mdash; if
+        they're nearly identical, the metric is stable. If they diverge, the raw data is noisy
+        and the rolling average is more trustworthy.
+      </div>
+
+      <!-- 5. Linear regression and trend lines -->
+      <h2>Linear regression and trend lines</h2>
+
+      <p>
+        Ordinary least squares (OLS) regression fits a straight line to your time series. The
+        model says: at time <span class="katex-inline" data-expr="t"></span>, the expected value
+        of metric <span class="katex-inline" data-expr="y"></span> is
+      </p>
+
+      <div class="equation" data-display-expr="y = \beta_0 + \beta_1 t + \varepsilon"></div>
+
+      <p>
+        where <span class="katex-inline" data-expr="\beta_0"></span> is the intercept (the
+        starting level), <span class="katex-inline" data-expr="\beta_1"></span> is the slope
+        (rate of change per month), and
+        <span class="katex-inline" data-expr="\varepsilon"></span> is the residual noise.
+        OLS finds the values of
+        <span class="katex-inline" data-expr="\beta_0"></span> and
+        <span class="katex-inline" data-expr="\beta_1"></span> that minimise the sum of
+        squared residuals.
+      </p>
+
+      <p>
+        The slope <span class="katex-inline" data-expr="\beta_1"></span> is the number you
+        care about: it's the trend rate, in units of the metric per month. A slope of
+        +0.3 on <code>any/kLOC</code> means type discipline is eroding at 0.3 annotations
+        per thousand lines per month. The slope itself has a confidence interval &mdash; if
+        that interval includes zero, you cannot confidently say there's a trend at all.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Toggle "OLS trend line" on any time-series chart.
+        The dashed line is the best-fit trend. Below each chart, the annotation shows the
+        slope, its 95% CI, and the
+        <span class="katex-inline" data-expr="R^2"></span> value. If the CI straddles zero,
+        the trend is not statistically distinguishable from flat.
+      </div>
+
+      <!-- 6. R-squared -->
+      <h2>R&sup2; (R-squared)</h2>
+
+      <p>
+        <span class="katex-inline" data-expr="R^2"></span> measures how much of the variation
+        in your metric is explained by the trend line, versus how much is unexplained noise.
+      </p>
+
+      <div class="equation" data-display-expr="R^2 = 1 - \frac{\sum(y_i - \hat{y}_i)^2}{\sum(y_i - \bar{y})^2}"></div>
+
+      <p>
+        An <span class="katex-inline" data-expr="R^2"></span> of 0.85 means 85% of the
+        month-to-month variation follows the linear trend; the other 15% is noise.
+        An <span class="katex-inline" data-expr="R^2"></span> of 0.15 means there may be
+        a trend, but month-to-month fluctuations dominate. For codebase metrics, expect
+        moderate <span class="katex-inline" data-expr="R^2"></span> values. Codebases don't
+        evolve in straight lines &mdash; refactors, feature pushes, and team changes create
+        real noise, not just measurement error.
+      </p>
+
+      <p>
+        Don't dismiss a low-<span class="katex-inline" data-expr="R^2"></span> trend. A
+        slope of +2.0 on P90 complexity with
+        <span class="katex-inline" data-expr="R^2 = 0.3"></span> still means complexity
+        is rising &mdash; just that individual months vary a lot around that upward drift.
+        Conversely, high <span class="katex-inline" data-expr="R^2"></span> on a near-zero
+        slope just means the metric is flat and stable (which is fine).
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The trend annotation below each chart shows the
+        <span class="katex-inline" data-expr="R^2"></span> value. Use it alongside the slope
+        CI: a meaningful trend has a non-zero slope <em>and</em> a reasonable
+        <span class="katex-inline" data-expr="R^2"></span>.
+      </div>
+
+      <!-- 7. Effect size (Cohen's d) -->
+      <h2>Effect size (Cohen's d)</h2>
+
+      <p>
+        With enough data, any difference &mdash; no matter how trivial &mdash; becomes
+        "statistically significant." If your codebase has 20,000 files, a difference of
+        0.01 in mean complexity between two snapshots will pass a significance test. But
+        it doesn't matter.
+      </p>
+
+      <p>
+        Cohen's <span class="katex-inline" data-expr="d"></span> measures the size of
+        a difference in practical terms: the gap between two group means, divided by
+        their pooled standard deviation.
+      </p>
+
+      <div class="equation" data-display-expr="d = \frac{\bar{x}_{\text{after}} - \bar{x}_{\text{before}}}{s_{\text{pooled}}}"></div>
+
+      <p>
+        where <span class="katex-inline" data-expr="s_{\text{pooled}} = \sqrt{\frac{(n_1 - 1)s_1^2 + (n_2 - 1)s_2^2}{n_1 + n_2 - 2}}"></span>.
+        The conventional benchmarks:
+        <span class="katex-inline" data-expr="|d| < 0.2"></span> is negligible,
+        <span class="katex-inline" data-expr="\approx 0.2"></span> is small,
+        <span class="katex-inline" data-expr="\approx 0.5"></span> is medium,
+        <span class="katex-inline" data-expr="\geq 0.8"></span> is large.
+        A Cohen's <span class="katex-inline" data-expr="d"></span> of 0.5 means the two
+        groups are separated by half a standard deviation &mdash; a shift most people
+        would notice in the distribution histograms.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The stats bar shows the first-vs-last-snapshot
+        Cohen's <span class="katex-inline" data-expr="d"></span> for complexity. Per-event
+        effect sizes appear in the distribution section. A large
+        <span class="katex-inline" data-expr="d"></span> after an event (like a migration
+        or a major refactor) confirms the event had a measurable impact on the distribution,
+        not just the average.
+      </div>
+
+      <!-- 8. Simpson's paradox -->
+      <h2>Simpson's paradox</h2>
+
+      <p>
+        Simpson's paradox is not a statistical test &mdash; it's a logical trap. It occurs
+        when a trend that appears in the aggregate reverses when you split the data into
+        groups. It is surprisingly common in codebase metrics.
+      </p>
+
+      <p>
+        Concrete example: Team A has 20 files and improves their median complexity from
+        8 to 6. Team B has 5 files and improves from 15 to 13. Both teams improved. But
+        Team B grew from 5 files to 50 during the same period. The overall median, now
+        dominated by Team B's larger (more complex) codebase, goes <em>up</em> from 8 to
+        10 &mdash; even though every group improved.
+      </p>
+
+      <p>
+        The cause is always a shift in group sizes or compositions. The aggregate isn't
+        "wrong," but it's answering a different question than you think. You asked "are
+        things getting better?" but the aggregate is answering "what does a randomly chosen
+        file look like?" &mdash; and the mix of files changed.
+      </p>
+
+      <p>
+        This is why group-level decomposition matters. When the dashboard detects that
+        the overall trend direction disagrees with the majority of per-group trends,
+        it flags it as a potential Simpson's paradox.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Simpson's paradox warnings appear as orange
+        alert boxes at the top. The "By group" faceted charts below each time-series
+        chart show the trend for the top 5 groups independently. If the facets all trend
+        down but the main chart trends up, that's Simpson's paradox in action &mdash; check
+        which group is growing fastest.
+      </div>
+
+      <!-- 9. Segment trends -->
+      <h2>Segment trends</h2>
+
+      <p>
+        A single OLS line across your entire history assumes the trend rate was constant.
+        That's rarely true. If you introduced a linter in 2022 or migrated to a new
+        framework in 2023, the trend before and after those events should be measured
+        separately.
+      </p>
+
+      <p>
+        When events are provided, the dashboard fits independent OLS regressions to each
+        segment between events. Each segment gets its own slope, CI, and
+        <span class="katex-inline" data-expr="R^2"></span>. This lets you answer questions
+        like: "was complexity declining before the rewrite? did it accelerate or stall
+        afterwards?"
+      </p>
+
+      <p>
+        A segment needs at least 3 months of data to produce a meaningful regression.
+        Shorter segments are skipped.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> Segment trends are computed when you supply an
+        <code>events.json</code> file to the aggregator. The event markers (dashed vertical
+        lines) on each chart show where the segments begin and end.
+      </div>
+
+      <!-- 10. Hotspot scores -->
+      <h2>Hotspot scores</h2>
+
+      <p>
+        A file can be complex without being a problem &mdash; if nobody touches it. A
+        hotspot score captures the intersection of complexity and change activity:
+      </p>
+
+      <div class="equation" data-display-expr="\text{hotspot} = \text{commits} \times \text{max\_cognitive\_complexity}"></div>
+
+      <p>
+        A file with complexity 30 that gets changed 5 times a month (score: 150) is a
+        much bigger risk than a file with complexity 50 that hasn't been touched in a year
+        (score: 0 for that month). The multiplicative model means both factors must be
+        present &mdash; high complexity alone or high churn alone won't score highly.
+      </p>
+
+      <p>
+        The dashboard tracks P90 and median hotspot scores over time, and flags files
+        that appear in the top 20 hotspots for 3 or more months as "persistent hotspots."
+        These are your highest-leverage refactoring targets: complex code that the team
+        keeps having to work in.
+      </p>
+
+      <div class="dashboard-callout">
+        <strong>On the dashboard:</strong> The hotspot score trend chart shows P90 and
+        median scores over time. The persistent hotspots table lists chronic offenders.
+        The hotspot scatter plot maps commits (x-axis) against complexity (y-axis) for a
+        selected month &mdash; the top-right quadrant is where you should focus refactoring effort.
+      </div>
+
+    </div>
+  </div>
+
+  <div id="tab-why-varves" class="tab-content">
+    <div class="why-varves">
+
+      <h2>Varves</h2>
+      <p>
+        A <strong>varve</strong> is a yearly layer of sediment in a lake. You get a light band
+        from the silt that washes in during spring snowmelt and a dark band from the clay that
+        settles out over winter. The word is Swedish &mdash; <em>varv</em>, meaning a turn or
+        a layer.
+      </p>
+      <p>
+        They&rsquo;re essentially tree rings in mud. Geologists have been counting them to
+        date things since the 1880s.
+      </p>
+
+      <div class="varve-gallery">
+        <figure>
+          <img src="img/baumkirchen.jpg"
+               alt="Varved clay near Baumkirchen, Austria" loading="lazy">
+          <figcaption>
+            Varved clay near Baumkirchen, Tyrol. Each light/dark pair is one year.
+            <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/sandend-bay.jpg"
+               alt="Glacial lake varves at Sandend Bay, Scotland" loading="lazy">
+          <figcaption>
+            Glacial lake varves at Sandend Bay, Scotland. Hiking pole for scale.
+            <div class="credit">Anne Burgess &middot; CC BY-SA 2.0</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/baumkirchen-macro.jpg"
+               alt="Close-up of varved clay" loading="lazy">
+          <figcaption>
+            Close-up. The broken section is about 1&nbsp;cm thick.
+            <div class="credit">Hermann Hammer &middot; CC BY-SA 3.0</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/brazil-varvito.jpg"
+               alt="280-million-year-old varvite in Brazil" loading="lazy">
+          <figcaption>
+            Permian varvite (~280 Mya) at Parque Geol&oacute;gico do Varvito, Itu, Brazil.
+            <div class="credit">Ricardo Dagnino &middot; CC BY-SA 4.0</div>
+          </figcaption>
+        </figure>
+      </div>
+
+      <h2>Why the name</h2>
+      <p>
+        This tool takes monthly snapshots of a codebase and stacks them up. Each snapshot is a
+        layer, and the layers add up over months and years. Things you can&rsquo;t see in any
+        single snapshot show up in the stack.
+      </p>
+
+      <div class="varve-gallery">
+        <figure>
+          <img src="img/de-geer-diagram.png"
+               alt="De Geer's varve correlation diagrams, 1912" loading="lazy">
+          <figcaption>
+            Gerard De Geer&rsquo;s varve correlation diagrams (1912). He matched layer-thickness
+            patterns across distant sites to build a 12,000-year chronology.
+            <div class="credit">Gerard De Geer &middot; Public domain</div>
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="img/brandenburg.jpg"
+               alt="Varved clay in Brandenburg, Germany" loading="lazy">
+          <figcaption>
+            ~20,000-year-old varved clay in a pit in Brandenburg, Germany.
+            <div class="credit">Grabenstedt &middot; CC BY-SA 3.0</div>
+          </figcaption>
+        </figure>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- Embedded data — replaced by varves-aggregate.ts --embed -->
+<script id="varves-data" type="application/json">
+{}
+</script>
+
+<script type="module">
+import * as Plot from "https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6/+esm";
+
+// =========================================================================
+// Data loading
+// =========================================================================
+
+async function loadData() {
+  const tag = document.getElementById("varves-data");
+  if (tag) {
+    try {
+      const d = JSON.parse(tag.textContent);
+      if (d.months && d.months.length > 0) return d;
+    } catch {}
+  }
+  try {
+    const resp = await fetch("data.json");
+    if (resp.ok) return await resp.json();
+  } catch {}
+  return null;
+}
+
+// =========================================================================
+// Helpers
+// =========================================================================
+
+const fmt = {
+  num: (n) => n == null ? "\u2014" : n.toLocaleString(),
+  dec: (n, d = 1) => n == null ? "\u2014" : n.toFixed(d),
+  pct: (n) => n == null ? "\u2014" : (n * 100).toFixed(1) + "%",
+  slope: (n) => {
+    if (n == null) return "\u2014";
+    const sign = n > 0 ? "+" : "";
+    return sign + n.toFixed(4) + "/mo";
+  },
+};
+
+function parseMonth(m) {
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(y, mo - 1, 1);
+}
+
+function chartWidth() {
+  return Math.min(document.querySelector(".container").clientWidth - 48, 1152);
+}
+
+const EVENT_TYPE_COLORS = {
+  company: "var(--accent-2)",
+  ai: "var(--accent-4)",
+};
+
+function eventColor(d) {
+  if (d.color) return d.color;
+  return EVENT_TYPE_COLORS[d.type] || "var(--event-line)";
+}
+
+function eventMarks(events) {
+  if (!events || events.length === 0) return [];
+
+  // Stagger labels that are too close together temporally
+  const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+  const minGapMs = 120 * 24 * 60 * 60 * 1000; // 120 days in ms
+  const staggerStep = 42;
+  const recent = []; // { time, level }
+
+  // Group events by stagger level
+  const byLevel = new Map();
+  for (const ev of sorted) {
+    const t = parseMonth(ev.date).getTime();
+    const usedLevels = new Set();
+    for (const prev of recent) {
+      if (t - prev.time < minGapMs) usedLevels.add(prev.level);
+    }
+    let level = 0;
+    while (usedLevels.has(level)) level++;
+    recent.push({ time: t, level });
+    if (!byLevel.has(level)) byLevel.set(level, []);
+    byLevel.get(level).push(ev);
+  }
+
+  const marks = [
+    // Vertical dashed lines — clip:false so they extend into the top margin
+    Plot.ruleX(events, {
+      x: (d) => parseMonth(d.date),
+      stroke: eventColor,
+      strokeDasharray: "4,4",
+      strokeOpacity: 0.3,
+      clip: false,
+    }),
+  ];
+
+  // One text mark per stagger level (each with a fixed dy)
+  for (const [level, evs] of byLevel) {
+    marks.push(
+      Plot.text(evs, {
+        x: (d) => parseMonth(d.date),
+        text: (d) => d.label,
+        dy: -8 - level * staggerStep,
+        fill: eventColor,
+        fillOpacity: 0.7,
+        fontSize: 9,
+        textAnchor: "start",
+        rotate: -45,
+        frameAnchor: "top",
+        clip: false,
+      })
+    );
+  }
+
+  return marks;
+}
+
+function darkTheme() {
+  return {
+    style: {
+      background: "transparent",
+      color: "var(--fg)",
+      fontFamily: "var(--font-body)",
+      fontSize: 12,
+    },
+  };
+}
+
+// =========================================================================
+// OLS regression (client-side for trend line rendering)
+// =========================================================================
+
+function olsFit(xs, ys) {
+  const n = xs.length;
+  if (n < 3) return null;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let ssxx = 0, ssxy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i] - mx;
+    ssxx += dx * dx;
+    ssxy += dx * (ys[i] - my);
+  }
+  if (ssxx === 0) return null;
+  const slope = ssxy / ssxx;
+  const intercept = my - slope * mx;
+  return { slope, intercept };
+}
+
+/** Generate OLS trend line marks between two dates */
+function trendLineMarks(months, metric, color) {
+  if (months.length < 3) return [];
+  const xs = months.map((_, i) => i);
+  const ys = months.map((d) => typeof metric === "function" ? metric(d) : d[metric]);
+  const fit = olsFit(xs, ys);
+  if (!fit) return [];
+
+  const trendData = [
+    { date: months[0].date, y: fit.intercept },
+    { date: months[months.length - 1].date, y: fit.intercept + fit.slope * (months.length - 1) },
+  ];
+
+  return [
+    Plot.line(trendData, {
+      x: "date",
+      y: "y",
+      stroke: color || "var(--fg-muted)",
+      strokeWidth: 1.5,
+      strokeDasharray: "8,4",
+      strokeOpacity: 0.6,
+    }),
+  ];
+}
+
+// =========================================================================
+// CI band marks
+// =========================================================================
+
+function ciBandMarks(months, metricKey, color) {
+  const withCI = months.filter((d) => d.ci && d.ci[metricKey]);
+  if (withCI.length === 0) return [];
+  return [
+    Plot.areaY(withCI, {
+      x: "date",
+      y1: (d) => d.ci[metricKey].lower,
+      y2: (d) => d.ci[metricKey].upper,
+      fill: color || "var(--fg-muted)",
+      fillOpacity: 0.08,
+      curve: "monotone-x",
+    }),
+  ];
+}
+
+// =========================================================================
+// Rolling average marks
+// =========================================================================
+
+function rollingAvgMarks(months, metricKey, color) {
+  const withRolling = months.filter((d) => d.rolling_avg && d.rolling_avg[metricKey] != null);
+  if (withRolling.length === 0) return [];
+  return [
+    Plot.lineY(withRolling, {
+      x: "date",
+      y: (d) => d.rolling_avg[metricKey],
+      stroke: color || "var(--accent-6)",
+      strokeWidth: 2.5,
+      strokeOpacity: 0.8,
+      curve: "monotone-x",
+    }),
+  ];
+}
+
+// =========================================================================
+// Trend annotation text
+// =========================================================================
+
+function trendAnnotation(data, metricKey) {
+  const trend = data.trends && data.trends[metricKey];
+  if (!trend) return null;
+  const div = document.createElement("div");
+  div.className = "trend-annotation";
+  const cls = trend.slope > 0 ? "slope-up" : trend.slope < 0 ? "slope-down" : "slope-flat";
+  const arrow = trend.slope > 0 ? "\u2197" : trend.slope < 0 ? "\u2198" : "\u2192";
+  div.innerHTML =
+    `<span class="${cls}">${arrow} OLS slope: ${fmt.slope(trend.slope)}</span>` +
+    ` (95% CI: ${fmt.slope(trend.ci_lower)} to ${fmt.slope(trend.ci_upper)}, ` +
+    `R\u00B2=${trend.r_squared.toFixed(3)})`;
+  return div;
+}
+
+// =========================================================================
+// Faceted group view
+// =========================================================================
+
+function groupFacets(data, metricKey, color) {
+  const groups = data.groups;
+  if (!groups || groups.length === 0) return null;
+
+  // Take top 5 groups by file count
+  const top5 = groups.slice(0, 5);
+
+  const grid = document.createElement("div");
+  grid.className = "facet-grid";
+
+  for (const g of top5) {
+    const months = g.months
+      .filter((m) => (m)[metricKey] != null)
+      .map((m) => ({ ...m, date: parseMonth(m.month) }));
+    if (months.length < 3) continue;
+
+    const item = document.createElement("div");
+    item.className = "facet-item";
+
+    const title = document.createElement("h4");
+    title.textContent = `${g.group} (${g.file_count} files)`;
+    title.title = g.group;
+    item.appendChild(title);
+
+    const xs = months.map((_, i) => i);
+    const ys = months.map((d) => d[metricKey]);
+    const fit = olsFit(xs, ys);
+
+    const trendMarks = [];
+    if (fit) {
+      trendMarks.push(
+        Plot.line(
+          [
+            { date: months[0].date, y: fit.intercept },
+            { date: months[months.length - 1].date, y: fit.intercept + fit.slope * (months.length - 1) },
+          ],
+          {
+            x: "date",
+            y: "y",
+            stroke: "var(--fg-muted)",
+            strokeWidth: 1,
+            strokeDasharray: "4,3",
+            strokeOpacity: 0.5,
+          }
+        )
+      );
+    }
+
+    const plot = Plot.plot({
+      ...darkTheme(),
+      width: 220,
+      height: 100,
+      marginLeft: 35,
+      x: { type: "time", label: null, ticks: 3 },
+      y: { label: null, grid: true, ticks: 3, tickFormat: "~s" },
+      marks: [
+        Plot.lineY(months, {
+          x: "date",
+          y: metricKey,
+          stroke: color || "var(--accent-1)",
+          strokeWidth: 1.5,
+          curve: "monotone-x",
+        }),
+        ...trendMarks,
+      ],
+    });
+
+    item.appendChild(plot);
+
+    // Show slope
+    if (fit && g.trends && g.trends[metricKey]) {
+      const t = g.trends[metricKey];
+      const slopeEl = document.createElement("div");
+      slopeEl.style.cssText = "font-size:0.65rem;color:var(--fg-muted);font-family:var(--font-mono);margin-top:0.2rem";
+      const cls = t.slope > 0 ? "slope-up" : t.slope < 0 ? "slope-down" : "slope-flat";
+      slopeEl.innerHTML = `<span class="${cls}">${fmt.slope(t.slope)}</span>`;
+      item.appendChild(slopeEl);
+    }
+
+    grid.appendChild(item);
+  }
+
+  if (grid.children.length === 0) return null;
+
+  const wrapper = document.createElement("div");
+  const heading = document.createElement("div");
+  heading.style.cssText = "font-size:0.75rem;color:var(--fg-muted);margin-top:1rem;margin-bottom:0.3rem";
+  heading.textContent = "By group (top 5)";
+  wrapper.appendChild(heading);
+  wrapper.appendChild(grid);
+  return wrapper;
+}
+
+// =========================================================================
+// Simpson's paradox warning display
+// =========================================================================
+
+function simpsonsWarnings(data) {
+  const warnings = data.simpsons_paradox_warnings;
+  if (!warnings || warnings.length === 0) return null;
+
+  const wrapper = document.createElement("div");
+  for (const w of warnings) {
+    const div = document.createElement("div");
+    div.className = "simpsons-warning";
+    const groupList = Object.entries(w.group_directions)
+      .map(([g, dir]) => `${g}: ${dir}`)
+      .join(", ");
+    div.innerHTML =
+      `<strong>Simpson\u2019s paradox:</strong> ` +
+      `<code>${w.metric}</code> is <strong>${w.overall_direction}</strong> overall, ` +
+      `but most groups trend the other way. ` +
+      `<details><summary>Group details</summary><div style="font-size:0.75rem;margin-top:0.3rem;font-family:var(--font-mono)">${groupList}</div></details>`;
+    wrapper.appendChild(div);
+  }
+  return wrapper;
+}
+
+// =========================================================================
+// Reusable time-series chart builder with toggles
+// =========================================================================
+
+/**
+ * Build a time-series chart with optional CI bands, rolling avg, OLS trend,
+ * and faceted group view.
+ *
+ * @param data - full aggregated data
+ * @param opts.metricKeys - array of { key, label, color, ciKey? } objects for lines to draw
+ * @param opts.yLabel - y-axis label
+ * @param opts.height - chart height
+ * @param opts.bandMetrics - array of { y1Key, y2Key, color } for area bands
+ * @param opts.tipFn - tooltip function (d) => string
+ * @param opts.extraMarks - additional Plot marks
+ * @param opts.primaryMetric - the main metric key for trend/group analysis
+ * @param opts.primaryColor - color for the primary metric
+ * @param opts.legendHTML - custom legend HTML
+ */
+function timeSeriesChart(data, opts) {
+  const wrapper = document.createElement("div");
+
+  // State
+  let showRolling = false;
+  let showTrend = false;
+  let showCI = false;
+
+  const months = data.months.map((d) => ({
+    ...d,
+    date: parseMonth(d.month),
+  }));
+
+  // Controls
+  const controls = document.createElement("div");
+  controls.className = "chart-controls";
+
+  const hasCIData = months.some((d) => d.ci && opts.metricKeys.some((mk) => d.ci[mk.ciKey || mk.key]));
+  const hasRollingData = months.some((d) => d.rolling_avg && opts.metricKeys.some((mk) => d.rolling_avg[mk.key] != null));
+  const hasTrendData = data.trends && opts.metricKeys.some((mk) => data.trends[mk.key]);
+
+  function makeToggle(label, initial, onChange) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    if (initial) btn.classList.add("active");
+    btn.addEventListener("click", () => {
+      btn.classList.toggle("active");
+      onChange(btn.classList.contains("active"));
+    });
+    return btn;
+  }
+
+  if (hasRollingData) {
+    controls.appendChild(makeToggle("3-mo rolling avg", showRolling, (v) => { showRolling = v; rerender(); }));
+  }
+  if (hasTrendData) {
+    controls.appendChild(makeToggle("OLS trend line", showTrend, (v) => { showTrend = v; rerender(); }));
+  }
+  if (hasCIData) {
+    controls.appendChild(makeToggle("95% CI bands", showCI, (v) => { showCI = v; rerender(); }));
+  }
+
+  if (controls.children.length > 0) wrapper.appendChild(controls);
+
+  const chartDiv = document.createElement("div");
+  wrapper.appendChild(chartDiv);
+
+  function rerender() {
+    chartDiv.innerHTML = "";
+
+    const w = chartWidth();
+    const marks = [];
+
+    // CI bands (behind everything)
+    if (showCI) {
+      for (const mk of opts.metricKeys) {
+        const ciKey = mk.ciKey || mk.key;
+        marks.push(...ciBandMarks(months, ciKey, mk.color));
+      }
+    }
+
+    // Area bands (e.g. median-p90)
+    if (opts.bandMetrics) {
+      for (const band of opts.bandMetrics) {
+        marks.push(
+          Plot.areaY(months, {
+            x: "date",
+            y1: band.y1Key,
+            y2: band.y2Key,
+            fill: band.color || "var(--accent-1)",
+            fillOpacity: 0.12,
+            curve: "monotone-x",
+          })
+        );
+      }
+    }
+
+    // Main lines
+    for (const mk of opts.metricKeys) {
+      marks.push(
+        Plot.lineY(months, {
+          x: "date",
+          y: mk.key,
+          stroke: mk.color,
+          strokeWidth: mk.strokeWidth || 2,
+          strokeDasharray: mk.dasharray || undefined,
+          curve: "monotone-x",
+        })
+      );
+    }
+
+    // Rolling average overlay
+    if (showRolling) {
+      for (const mk of opts.metricKeys) {
+        marks.push(...rollingAvgMarks(months, mk.key, mk.color));
+      }
+    }
+
+    // OLS trend line
+    if (showTrend) {
+      for (const mk of opts.metricKeys) {
+        marks.push(...trendLineMarks(months, mk.key, mk.color));
+      }
+    }
+
+    // Extra marks (bars, areas, etc.)
+    if (opts.extraMarks) {
+      marks.push(...opts.extraMarks(months));
+    }
+
+    // Events
+    marks.push(...eventMarks(data.events));
+
+    // Tooltip
+    if (opts.tipFn) {
+      marks.push(Plot.tip(months, Plot.pointerX({
+        x: "date",
+        title: opts.tipFn,
+      })));
+    }
+
+    const hasEvents = data.events && data.events.length > 0;
+    const plotOpts = {
+      ...darkTheme(),
+      ...(hasEvents ? { marginTop: 160 } : {}),
+      width: w,
+      height: opts.height || 340,
+      x: { type: "time", label: null },
+      y: { label: opts.yLabel || "", grid: true, ...(opts.yOpts || {}) },
+      marks,
+    };
+    const plot = Plot.plot(plotOpts);
+    chartDiv.appendChild(plot);
+
+    // Legend
+    if (opts.legendHTML) {
+      const legend = document.createElement("div");
+      legend.style.cssText = "display:flex;gap:1.5rem;margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted);flex-wrap:wrap";
+      legend.innerHTML = opts.legendHTML;
+      if (showRolling) legend.innerHTML += '<span style="opacity:0.6">Thick line: 3-mo rolling avg</span>';
+      if (showTrend) legend.innerHTML += '<span style="opacity:0.6">Dashed: OLS trend</span>';
+      if (showCI) legend.innerHTML += '<span style="opacity:0.6">Shaded band: 95% CI</span>';
+      chartDiv.appendChild(legend);
+    }
+
+    // Trend annotation
+    if (opts.primaryMetric) {
+      const ann = trendAnnotation(data, opts.primaryMetric);
+      if (ann) chartDiv.appendChild(ann);
+    }
+
+    // Faceted group view
+    if (opts.primaryMetric) {
+      const facets = groupFacets(data, opts.primaryMetric, opts.primaryColor || "var(--accent-1)");
+      if (facets) chartDiv.appendChild(facets);
+    }
+  }
+
+  rerender();
+  return wrapper;
+}
+
+// =========================================================================
+// Summary stats
+// =========================================================================
+
+function renderStats(data) {
+  const last = data.months[data.months.length - 1];
+  const first = data.months[0];
+  const locGrowth = first.total_loc > 0
+    ? ((last.total_loc - first.total_loc) / first.total_loc * 100).toFixed(0) + "% growth"
+    : "";
+
+  // Effect size summary
+  let effectNote = "";
+  if (data.effect_sizes && data.effect_sizes.first_vs_last) {
+    const d = data.effect_sizes.first_vs_last.cohens_d;
+    const label = Math.abs(d) < 0.2 ? "negligible" : Math.abs(d) < 0.5 ? "small" : Math.abs(d) < 0.8 ? "medium" : "large";
+    effectNote = `Cohen\u2019s d: ${d.toFixed(2)} (${label})`;
+  }
+
+  const html = `
+    <div class="stat-card">
+      <div class="label">Files</div>
+      <div class="value">${fmt.num(last.file_count)}</div>
+      <div class="delta">${data.months.length} months tracked</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Lines of code</div>
+      <div class="value">${fmt.num(last.total_loc)}</div>
+      <div class="delta">${locGrowth}</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Median complexity</div>
+      <div class="value">${fmt.dec(last.complexity_median)}</div>
+      <div class="delta">P90: ${fmt.dec(last.complexity_p90)}</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">any / kLOC</div>
+      <div class="value">${fmt.dec(last.any_per_kloc)}</div>
+      <div class="delta">${last.total_any_count} total</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Avg imports</div>
+      <div class="value">${fmt.dec(last.avg_imports_per_file)}</div>
+      <div class="delta">per file</div>
+    </div>
+    ${effectNote ? `<div class="stat-card"><div class="label">Complexity shift</div><div class="value" style="font-size:1rem">${effectNote}</div><div class="delta">first vs last snapshot</div></div>` : ""}
+  `;
+  return html;
+}
+
+// =========================================================================
+// Chart 1: Codebase growth
+// =========================================================================
+
+function chartGrowth(data) {
+  return timeSeriesChart(data, {
+    metricKeys: [
+      { key: "total_loc", color: "var(--accent-1)", label: "LOC" },
+    ],
+    yLabel: "Lines of code",
+    yOpts: { tickFormat: "s" },
+    height: 340,
+    primaryMetric: "total_loc",
+    primaryColor: "var(--accent-1)",
+    extraMarks: (months) => [
+      Plot.areaY(months, {
+        x: "date",
+        y: "total_loc",
+        fill: "var(--accent-1)",
+        fillOpacity: 0.15,
+        curve: "monotone-x",
+      }),
+      Plot.lineY(months, {
+        x: "date",
+        y: (d) => d.file_count * (months[months.length - 1].total_loc / (months[months.length - 1].file_count || 1)),
+        stroke: "var(--accent-3)",
+        strokeWidth: 1.5,
+        strokeDasharray: "6,3",
+        curve: "monotone-x",
+      }),
+    ],
+    tipFn: (d) => `${d.month}\n${fmt.num(d.total_loc)} LOC\n${fmt.num(d.file_count)} files`,
+    legendHTML: `
+      <span><span style="color:var(--accent-1)">&#9644;</span> LOC</span>
+      <span><span style="color:var(--accent-3)">&#9644;</span> File count (scaled)</span>
+    `,
+  });
+}
+
+// =========================================================================
+// Chart 2: Complexity trend
+// =========================================================================
+
+function chartComplexity(data) {
+  return timeSeriesChart(data, {
+    metricKeys: [
+      { key: "complexity_median", color: "var(--accent-2)", label: "Median", ciKey: "complexity_median" },
+      { key: "complexity_p90", color: "var(--accent-3)", label: "P90", ciKey: "complexity_p90", strokeWidth: 1.5 },
+      { key: "complexity_p99", color: "var(--accent-5)", label: "P99", strokeWidth: 1, dasharray: "4,3" },
+    ],
+    bandMetrics: [
+      { y1Key: "complexity_median", y2Key: "complexity_p90", color: "var(--accent-1)" },
+    ],
+    yLabel: "Cognitive complexity",
+    height: 340,
+    primaryMetric: "complexity_median",
+    primaryColor: "var(--accent-2)",
+    tipFn: (d) =>
+      `${d.month}\nMedian: ${fmt.dec(d.complexity_median)}\nP90: ${fmt.dec(d.complexity_p90)}\nP99: ${fmt.dec(d.complexity_p99)}` +
+      (d.ci && d.ci.complexity_median ? `\nMedian CI: [${d.ci.complexity_median.lower}, ${d.ci.complexity_median.upper}]` : ""),
+    legendHTML: `
+      <span><span style="color:var(--accent-2)">&#9644;</span> Median</span>
+      <span><span style="color:var(--accent-3)">&#9644;</span> P90</span>
+      <span><span style="color:var(--accent-5)">&#9644;</span> P99</span>
+      <span style="opacity:0.6">Shaded: median\u2013P90 band</span>
+    `,
+  });
+}
+
+// =========================================================================
+// Chart 3: Type discipline
+// =========================================================================
+
+function chartTypeDiscipline(data) {
+  return timeSeriesChart(data, {
+    metricKeys: [
+      { key: "any_per_kloc", color: "var(--accent-5)", ciKey: "any_per_kloc" },
+    ],
+    yLabel: "any / kLOC",
+    height: 280,
+    primaryMetric: "any_per_kloc",
+    primaryColor: "var(--accent-5)",
+    extraMarks: (months) => [
+      Plot.areaY(months, {
+        x: "date",
+        y: "any_per_kloc",
+        fill: "var(--accent-5)",
+        fillOpacity: 0.12,
+        curve: "monotone-x",
+      }),
+    ],
+    tipFn: (d) =>
+      `${d.month}\n${fmt.dec(d.any_per_kloc)} any/kLOC\n${fmt.num(d.total_any_count)} total any` +
+      (d.ci && d.ci.any_per_kloc ? `\nCI: [${d.ci.any_per_kloc.lower}, ${d.ci.any_per_kloc.upper}]` : ""),
+    legendHTML: `<span><span style="color:var(--accent-5)">&#9644;</span> any / kLOC</span>`,
+  });
+}
+
+// =========================================================================
+// Chart 4: Code churn (bar chart, not time-series builder)
+// =========================================================================
+
+function chartChurn(data) {
+  const months = data.months
+    .filter((d) => d.churn_ratio !== null)
+    .map((d) => {
+      const date = parseMonth(d.month);
+      // Build rect boundaries: ~15 days wide centered on the 1st
+      const x1 = new Date(date.getFullYear(), date.getMonth(), -7);
+      const x2 = new Date(date.getFullYear(), date.getMonth(), 22);
+      return { ...d, date, x1, x2 };
+    });
+
+  if (months.length === 0) return document.createTextNode("Not enough data for churn analysis (need 2+ months)");
+
+  const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
+  return Plot.plot({
+    ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
+    width: w,
+    height: 280,
+    x: { type: "time", label: null },
+    y: { label: "Files", grid: true },
+    marks: [
+      Plot.rectY(months, {
+        x1: "x1", x2: "x2", y: "new_files",
+        fill: "var(--accent-2)", fillOpacity: 0.7,
+        title: (d) => `${d.month}\n+${d.new_files} new`,
+      }),
+      Plot.rectY(months, {
+        x1: "x1", x2: "x2", y1: (d) => -d.removed_files, y2: 0,
+        fill: "var(--accent-5)", fillOpacity: 0.7,
+        title: (d) => `${d.month}\n-${d.removed_files} removed`,
+      }),
+      Plot.ruleY([0], { stroke: "var(--fg-muted)", strokeOpacity: 0.3 }),
+      ...eventMarks(data.events),
+      Plot.tip(months, Plot.pointerX({
+        x: "date",
+        title: (d) =>
+          `${d.month}\n+${d.new_files} new / -${d.removed_files} removed\n${d.surviving_files} surviving\nChurn: ${fmt.pct(d.churn_ratio)}`,
+      })),
+    ],
+  });
+}
+
+// =========================================================================
+// Chart 5: Complexity distribution shift
+// =========================================================================
+
+function chartDistributions(data) {
+  const distKeys = Object.keys(data.distributions || {}).sort();
+  if (distKeys.length === 0) return document.createTextNode("No distribution data available");
+
+  const grid = document.createElement("div");
+  grid.className = "dist-grid";
+
+  // Find a sensible x-axis cap: the last non-empty bin across all distributions
+  // (ignoring extreme outliers by capping at the bin where 99% of files are covered)
+  let xCap = 50; // minimum
+  for (const key of distKeys) {
+    const bins = data.distributions[key];
+    const total = bins.reduce((s, b) => s + b.count, 0);
+    if (total === 0) continue;
+    let cumulative = 0;
+    for (const bin of bins) {
+      cumulative += bin.count;
+      if (cumulative >= total * 0.99) {
+        xCap = Math.max(xCap, bin.bin_end);
+        break;
+      }
+    }
+  }
+
+  for (const key of distKeys) {
+    const bins = data.distributions[key];
+    // Trim bins beyond the cap for cleaner display
+    const visibleBins = bins.filter((b) => b.bin_start < xCap);
+    const localMax = Math.max(...visibleBins.map((b) => b.count), 1);
+
+    const item = document.createElement("div");
+    item.className = "dist-item";
+
+    const total = bins.reduce((s, b) => s + b.count, 0);
+    const title = document.createElement("h3");
+    title.textContent = `${key} (${total.toLocaleString()} files)`;
+    item.appendChild(title);
+
+    if (total === 0) {
+      const note = document.createElement("div");
+      note.style.cssText = "color:var(--fg-muted);font-size:0.78rem;padding:1rem 0";
+      note.textContent = "No files with functions in this snapshot";
+      item.appendChild(note);
+    } else {
+      item.appendChild(Plot.plot({
+        ...darkTheme(),
+        width: 260,
+        height: 140,
+        x: { label: "Complexity", domain: [0, xCap] },
+        y: { label: "Files", domain: [0, localMax], grid: true },
+        marks: [
+          Plot.rectY(visibleBins, {
+            x1: "bin_start", x2: "bin_end", y: "count",
+            fill: "var(--accent-4)", fillOpacity: 0.7,
+            title: (d) => `${d.bin_start}\u2013${d.bin_end}: ${d.count} files`,
+          }),
+        ],
+      }));
+    }
+
+    grid.appendChild(item);
+  }
+
+  // Effect size annotation
+  if (data.effect_sizes) {
+    const es = data.effect_sizes;
+    const info = document.createElement("div");
+    info.style.cssText = "margin-top:1rem;font-size:0.82rem;color:var(--fg-muted)";
+    let html = `First vs last Cohen\u2019s d: <strong>${es.first_vs_last.cohens_d.toFixed(3)}</strong>`;
+    if (es.per_event && es.per_event.length > 0) {
+      html += "<br>Per-event effect sizes: ";
+      html += es.per_event.map((e) => `${e.label}: d=${e.cohens_d.toFixed(3)}`).join(", ");
+    }
+    info.innerHTML = html;
+    grid.appendChild(info);
+  }
+
+  return grid;
+}
+
+// =========================================================================
+// Chart 6: Module coupling
+// =========================================================================
+
+function chartCoupling(data) {
+  return timeSeriesChart(data, {
+    metricKeys: [
+      { key: "avg_imports_per_file", color: "var(--accent-1)", ciKey: "avg_imports_per_file" },
+      { key: "avg_imported_by_per_file", color: "var(--accent-4)" },
+    ],
+    yLabel: "Avg per file",
+    height: 280,
+    primaryMetric: "avg_imports_per_file",
+    primaryColor: "var(--accent-1)",
+    tipFn: (d) =>
+      `${d.month}\nImports: ${fmt.dec(d.avg_imports_per_file)}\nImported by: ${fmt.dec(d.avg_imported_by_per_file)}`,
+    legendHTML: `
+      <span><span style="color:var(--accent-1)">&#9644;</span> Avg imports</span>
+      <span><span style="color:var(--accent-4)">&#9644;</span> Avg imported by</span>
+    `,
+  });
+}
+
+// =========================================================================
+// Chart 7: Change volume over time
+// =========================================================================
+
+function chartChangeVolume(data) {
+  const months = data.months
+    .filter((d) => d.total_commits != null)
+    .map((d) => ({ ...d, date: parseMonth(d.month) }));
+
+  if (months.length === 0) return document.createTextNode("No churn data available. Run varves churn and pass --churn to the aggregator.");
+
+  const w = chartWidth();
+  const maxLines = Math.max(...months.map((d) => Math.max(d.total_lines_added || 0, d.total_lines_removed || 0)));
+  const maxCommits = Math.max(...months.map((d) => d.total_commits || 0));
+  const commitScale = maxCommits > 0 ? maxLines / maxCommits : 1;
+
+  const hasEvents = data.events && data.events.length > 0;
+  const plot = Plot.plot({
+    ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
+    width: w,
+    height: 340,
+    x: { type: "time", label: null },
+    y: { label: "Lines changed", grid: true },
+    marks: [
+      Plot.areaY(months, { x: "date", y: "total_lines_added", fill: "var(--accent-2)", fillOpacity: 0.25, curve: "monotone-x" }),
+      Plot.lineY(months, { x: "date", y: "total_lines_added", stroke: "var(--accent-2)", strokeWidth: 1.5, curve: "monotone-x" }),
+      Plot.areaY(months, { x: "date", y: (d) => -(d.total_lines_removed || 0), fill: "var(--accent-5)", fillOpacity: 0.25, curve: "monotone-x" }),
+      Plot.lineY(months, { x: "date", y: (d) => -(d.total_lines_removed || 0), stroke: "var(--accent-5)", strokeWidth: 1.5, curve: "monotone-x" }),
+      Plot.lineY(months, { x: "date", y: (d) => (d.total_commits || 0) * commitScale, stroke: "var(--accent-6)", strokeWidth: 2, strokeDasharray: "6,3", curve: "monotone-x" }),
+      Plot.ruleY([0], { stroke: "var(--fg-muted)", strokeOpacity: 0.3 }),
+      ...eventMarks(data.events),
+      Plot.tip(months, Plot.pointerX({ x: "date", title: (d) =>
+        `${d.month}\n+${fmt.num(d.total_lines_added)} added\n-${fmt.num(d.total_lines_removed)} removed\n${fmt.num(d.total_commits)} commits\n${fmt.num(d.files_changed)} files changed`,
+      })),
+    ],
+  });
+
+  const legend = document.createElement("div");
+  legend.style.cssText = "display:flex;gap:1.5rem;margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+  legend.innerHTML = `
+    <span><span style="color:var(--accent-2)">&#9644;</span> Lines added</span>
+    <span><span style="color:var(--accent-5)">&#9644;</span> Lines removed</span>
+    <span><span style="color:var(--accent-6)">&#9644;</span> Commits (scaled)</span>
+  `;
+
+  const wrapper = document.createElement("div");
+  wrapper.appendChild(plot);
+  wrapper.appendChild(legend);
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 8: Hotspot score trend
+// =========================================================================
+
+function chartHotspotTrend(data) {
+  const months = data.months
+    .filter((d) => d.hotspot_summary != null)
+    .map((d) => ({ ...d, date: parseMonth(d.month) }));
+
+  if (months.length === 0) return document.createTextNode("No hotspot data available. Run varves churn and pass --churn to the aggregator.");
+
+  const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
+  const plot = Plot.plot({
+    ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
+    width: w,
+    height: 340,
+    x: { type: "time", label: null },
+    y: { label: "Hotspot score", grid: true },
+    marks: [
+      Plot.areaY(months, { x: "date", y1: (d) => d.hotspot_summary.median_hotspot_score, y2: (d) => d.hotspot_summary.p90_hotspot_score, fill: "var(--accent-3)", fillOpacity: 0.12, curve: "monotone-x" }),
+      Plot.lineY(months, { x: "date", y: (d) => d.hotspot_summary.p90_hotspot_score, stroke: "var(--accent-3)", strokeWidth: 2, curve: "monotone-x" }),
+      Plot.lineY(months, { x: "date", y: (d) => d.hotspot_summary.median_hotspot_score, stroke: "var(--accent-2)", strokeWidth: 2, curve: "monotone-x" }),
+      ...eventMarks(data.events),
+      Plot.tip(months, Plot.pointerX({ x: "date", title: (d) =>
+        `${d.month}\nP90: ${fmt.num(d.hotspot_summary.p90_hotspot_score)}\nMedian: ${fmt.num(d.hotspot_summary.median_hotspot_score)}\nMean: ${fmt.num(d.hotspot_summary.mean_hotspot_score)}`,
+      })),
+    ],
+  });
+
+  const legend = document.createElement("div");
+  legend.style.cssText = "display:flex;gap:1.5rem;margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+  legend.innerHTML = `
+    <span><span style="color:var(--accent-3)">&#9644;</span> P90 hotspot score</span>
+    <span><span style="color:var(--accent-2)">&#9644;</span> Median hotspot score</span>
+    <span style="opacity:0.6">Shaded: median\u2013P90 band</span>
+  `;
+
+  const wrapper = document.createElement("div");
+  wrapper.appendChild(plot);
+  wrapper.appendChild(legend);
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 9: Persistent hotspots table
+// =========================================================================
+
+function chartPersistentHotspots(data) {
+  const hotspots = data.persistent_hotspots;
+  if (!hotspots || hotspots.length === 0) {
+    return document.createTextNode("No persistent hotspots found (files must appear in top 20 for 3+ months).");
+  }
+
+  const wrapper = document.createElement("div");
+  const table = document.createElement("table");
+  table.className = "hotspot-table";
+
+  const columns = [
+    { key: "file", label: "File", numeric: false },
+    { key: "months_in_top_20", label: "Months in Top 20", numeric: true },
+    { key: "total_commits", label: "Total Commits", numeric: true },
+    { key: "avg_complexity", label: "Avg Complexity", numeric: true },
+    { key: "peak_hotspot_score", label: "Peak Score", numeric: true },
+  ];
+
+  let sortKey = "months_in_top_20";
+  let sortAsc = false;
+
+  function renderTable() {
+    const sorted = [...hotspots].sort((a, b) => {
+      const av = a[sortKey], bv = b[sortKey];
+      if (typeof av === "string") return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+      return sortAsc ? av - bv : bv - av;
+    });
+
+    table.innerHTML = "";
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    for (const col of columns) {
+      const th = document.createElement("th");
+      th.textContent = col.label;
+      const arrow = document.createElement("span");
+      arrow.className = "sort-arrow";
+      arrow.textContent = sortKey === col.key ? (sortAsc ? " \u25B2" : " \u25BC") : " \u25BC";
+      th.appendChild(arrow);
+      if (sortKey === col.key) th.classList.add("sorted");
+      th.addEventListener("click", () => {
+        if (sortKey === col.key) sortAsc = !sortAsc;
+        else { sortKey = col.key; sortAsc = col.key === "file"; }
+        renderTable();
+      });
+      headerRow.appendChild(th);
+    }
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const row of sorted) {
+      const tr = document.createElement("tr");
+      for (const col of columns) {
+        const td = document.createElement("td");
+        if (col.numeric) {
+          td.className = "numeric";
+          td.textContent = col.key === "avg_complexity" ? fmt.dec(row[col.key], 1) : fmt.num(row[col.key]);
+        } else {
+          td.textContent = row[col.key];
+          td.title = row[col.key];
+        }
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+  }
+
+  renderTable();
+  wrapper.appendChild(table);
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 10: Hotspot scatter plot
+// =========================================================================
+
+function chartHotspotScatter(data) {
+  const monthsWithHotspots = data.months.filter((d) => d.top_hotspots && d.top_hotspots.length > 0);
+  if (monthsWithHotspots.length === 0) {
+    return document.createTextNode("No hotspot data available. Run varves churn and pass --churn to the aggregator.");
+  }
+
+  const wrapper = document.createElement("div");
+  const selectorDiv = document.createElement("div");
+  selectorDiv.className = "month-selector";
+  const label = document.createElement("label");
+  label.textContent = "Month:";
+  selectorDiv.appendChild(label);
+
+  const select = document.createElement("select");
+  for (const m of monthsWithHotspots) {
+    const opt = document.createElement("option");
+    opt.value = m.month;
+    opt.textContent = m.month;
+    select.appendChild(opt);
+  }
+  select.value = monthsWithHotspots[monthsWithHotspots.length - 1].month;
+  selectorDiv.appendChild(select);
+  wrapper.appendChild(selectorDiv);
+
+  const chartDiv = document.createElement("div");
+  wrapper.appendChild(chartDiv);
+
+  function renderScatter(month) {
+    const monthData = data.months.find((d) => d.month === month);
+    if (!monthData || !monthData.top_hotspots) return;
+
+    const files = monthData.top_hotspots;
+    const sorted = [...files].sort((a, b) => b.hotspot_score - a.hotspot_score);
+    const top5 = new Set(sorted.slice(0, 5).map((f) => f.file));
+    const maxAdded = Math.max(...files.map((f) => f.lines_added), 1);
+
+    const w = chartWidth();
+    const plot = Plot.plot({
+      ...darkTheme(),
+      width: w,
+      height: 400,
+      x: { label: "Commits", grid: true },
+      y: { label: "Max cognitive complexity", grid: true },
+      marks: [
+        Plot.dot(files, {
+          x: "commits",
+          y: "max_cognitive_complexity",
+          r: (d) => Math.sqrt(d.lines_added / maxAdded) * 25 + 3,
+          fill: "var(--accent-3)", fillOpacity: 0.5,
+          stroke: "var(--accent-3)", strokeOpacity: 0.8,
+          title: (d) =>
+            `${d.file}\nCommits: ${d.commits}\nComplexity: ${d.max_cognitive_complexity}\nLines added: ${d.lines_added}\nHotspot: ${d.hotspot_score}`,
+        }),
+        Plot.text(
+          files.filter((f) => top5.has(f.file)),
+          { x: "commits", y: "max_cognitive_complexity", text: (d) => d.file.split("/").pop(), dy: -12, fill: "var(--fg)", fontSize: 10 }
+        ),
+      ],
+    });
+
+    chartDiv.innerHTML = "";
+    chartDiv.appendChild(plot);
+
+    const sizeLegend = document.createElement("div");
+    sizeLegend.style.cssText = "margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+    sizeLegend.textContent = "Dot size = lines added. Top-right quadrant = high churn + high complexity (refactor targets).";
+    chartDiv.appendChild(sizeLegend);
+  }
+
+  renderScatter(select.value);
+  select.addEventListener("change", () => renderScatter(select.value));
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 11: Complexity leaderboard bump chart
+// =========================================================================
+
+function chartBumpChart(data) {
+  const leaderboard = data.complexity_leaderboard;
+  if (!leaderboard || leaderboard.length === 0) {
+    return document.createTextNode("No leaderboard data available (need per-month top complex files).");
+  }
+
+  // Only include files that appear in top 10 for at least 3 months
+  const qualified = leaderboard.filter((e) => e.months_in_top_10 >= 3);
+  if (qualified.length === 0) {
+    return document.createTextNode("No files appeared in the top 10 for 3+ months.");
+  }
+
+  // Determine last month
+  const lastMonth = data.months[data.months.length - 1].month;
+
+  // Colour coding by current status
+  const STATUS_COLORS = {
+    active: "var(--accent-3)",    // still in top 10
+    refactored: "var(--accent-2)", // left via refactoring
+    deleted: "var(--fg-muted)",    // left via deletion
+    displaced: "var(--accent-4)",  // displaced by worse file
+  };
+
+  function fileStatus(entry) {
+    if (entry.current_rank != null) return "active";
+    // Check the last departure record
+    const lastDep = data.months
+      .filter((m) => m.leaderboard_departures)
+      .flatMap((m) => m.leaderboard_departures)
+      .filter((d) => d.file === entry.file);
+    if (lastDep.length > 0) return lastDep[lastDep.length - 1].reason;
+    return "displaced";
+  }
+
+  // Build flat data for plotting, with nulls for gap months so lines break
+  const allMonthKeys = data.months.map((m) => m.month);
+  const lines = [];
+  const fileStatusMap = new Map();
+  for (const entry of qualified) {
+    const status = fileStatus(entry);
+    fileStatusMap.set(entry.file, status);
+    const historyMap = new Map(entry.history.map((h) => [h.month, h]));
+    // Find the range this file was active in
+    const firstMonth = entry.history[0].month;
+    const lastMonth = entry.history[entry.history.length - 1].month;
+    for (const month of allMonthKeys) {
+      if (month < firstMonth || month > lastMonth) continue;
+      const h = historyMap.get(month);
+      lines.push({
+        file: entry.file,
+        date: parseMonth(month),
+        month,
+        rank: h ? h.rank : null,
+        complexity: h ? h.complexity : null,
+        status,
+        color: STATUS_COLORS[status] || STATUS_COLORS.displaced,
+      });
+    }
+  }
+
+  // Sort files by months_in_top_10 for consistent ordering; take top 15
+  const topFiles = qualified.slice(0, 15).map((e) => e.file);
+  const plotData = lines.filter((d) => topFiles.includes(d.file));
+
+  // Truncate filenames for labels
+  function shortName(file) {
+    const parts = file.split("/");
+    return parts.length > 2 ? parts.slice(-2).join("/") : file;
+  }
+
+  // Assign a unique color per file from a palette
+  const palette = [
+    "var(--accent-1)", "var(--accent-2)", "var(--accent-3)",
+    "var(--accent-4)", "var(--accent-5)", "var(--accent-6)",
+    "#90caf9", "#a5d6a7", "#ffcc80", "#ef9a9a",
+    "#b39ddb", "#80cbc4", "#fff59d", "#f48fb1", "#bcaaa4",
+  ];
+  const fileColors = new Map();
+  topFiles.forEach((f, i) => fileColors.set(f, palette[i % palette.length]));
+
+  const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
+  const plot = Plot.plot({
+    ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
+    width: w,
+    height: Math.max(340, topFiles.length * 20),
+    x: { type: "time", label: null },
+    y: {
+      label: "Rank",
+      domain: [10.5, 0.5],
+      ticks: 10,
+      tickFormat: (d) => d >= 1 && d <= 10 ? String(d) : "",
+      grid: true,
+    },
+    marks: [
+      // One line per file — nulls break the line at gaps
+      ...topFiles.map((file) =>
+        Plot.line(plotData.filter((d) => d.file === file), {
+          x: "date",
+          y: "rank",
+          defined: (d) => d.rank != null,
+          stroke: fileColors.get(file),
+          strokeWidth: 2,
+          strokeOpacity: fileStatusMap.get(file) === "active" ? 0.9 : 0.4,
+          curve: "monotone-x",
+        })
+      ),
+      // Dots only where file is actually ranked
+      Plot.dot(plotData.filter((d) => d.rank != null), {
+        x: "date",
+        y: "rank",
+        fill: (d) => fileColors.get(d.file),
+        fillOpacity: (d) => fileStatusMap.get(d.file) === "active" ? 0.9 : 0.4,
+        r: 3,
+      }),
+      // Labels at the last appearance
+      ...topFiles.map((file) => {
+        const pts = plotData.filter((d) => d.file === file);
+        if (pts.length === 0) return [];
+        const last = pts[pts.length - 1];
+        return Plot.text([last], {
+          x: "date",
+          y: "rank",
+          text: () => shortName(file),
+          dx: 8,
+          fill: fileColors.get(file),
+          fontSize: 9,
+          textAnchor: "start",
+        });
+      }).flat(),
+      ...eventMarks(data.events),
+      Plot.tip(plotData.filter((d) => d.rank != null), Plot.pointerX({
+        x: "date",
+        y: "rank",
+        title: (d) => `${d.file}\n${d.month}: rank #${d.rank}\nComplexity: ${d.complexity}`,
+      })),
+    ],
+  });
+
+  const wrapper = document.createElement("div");
+  wrapper.appendChild(plot);
+
+  // Legend
+  const legend = document.createElement("div");
+  legend.className = "bump-legend";
+  legend.innerHTML = `
+    <span><span class="swatch" style="background:var(--accent-3)"></span> Still in top 10</span>
+    <span><span class="swatch" style="background:var(--accent-2)"></span> Left (refactored)</span>
+    <span><span class="swatch" style="background:var(--fg-muted)"></span> Left (deleted)</span>
+    <span><span class="swatch" style="background:var(--accent-4)"></span> Left (displaced)</span>
+  `;
+  wrapper.appendChild(legend);
+
+  return wrapper;
+}
+
+// =========================================================================
+// Chart 12: Complexity trajectory sparklines
+// =========================================================================
+
+function chartSparklines(data) {
+  const lastMonth = data.months[data.months.length - 1];
+  if (!lastMonth.top_complex_files || lastMonth.top_complex_files.length === 0) {
+    return document.createTextNode("No complexity data for sparklines.");
+  }
+
+  // Get the top 10 files from the latest snapshot
+  const top10 = lastMonth.top_complex_files.slice(0, 10);
+
+  // For each file, find its complexity over all months
+  const fileHistories = new Map();
+  for (const m of data.months) {
+    if (!m.top_complex_files) continue;
+    for (const f of m.top_complex_files) {
+      if (!fileHistories.has(f.file)) fileHistories.set(f.file, []);
+      fileHistories.get(f.file).push({
+        month: m.month,
+        date: parseMonth(m.month),
+        complexity: f.max_cognitive_complexity,
+      });
+    }
+  }
+
+  // Also check raw snapshot data for months where the file wasn't in top 10
+  // (we want the full trajectory, not just top-10 appearances)
+  // The leaderboard only tracks top 10. For files that exist but aren't in top 10,
+  // we still want their complexity. Use the embedded month data if available,
+  // or fall back to just the top 10 appearances.
+
+  const grid = document.createElement("div");
+  grid.className = "sparkline-grid";
+
+  for (const file of top10) {
+    const history = fileHistories.get(file.file) || [];
+    if (history.length === 0) continue;
+
+    const item = document.createElement("div");
+    item.className = "sparkline-item";
+
+    const label = document.createElement("div");
+    label.className = "sparkline-label";
+    const shortName = file.file.split("/").length > 2
+      ? file.file.split("/").slice(-2).join("/")
+      : file.file;
+    label.textContent = shortName;
+    label.title = file.file;
+    item.appendChild(label);
+
+    const value = document.createElement("div");
+    value.className = "sparkline-value";
+    const current = file.max_cognitive_complexity;
+    const oldest = history[0].complexity;
+    const arrow = current > oldest ? "\u2197" : current < oldest ? "\u2198" : "\u2192";
+    value.textContent = `${current} ${arrow}`;
+    value.style.color = current > oldest ? "var(--accent-5)" : current < oldest ? "var(--accent-2)" : "var(--fg-muted)";
+    item.appendChild(value);
+
+    // Sparkline chart
+    const spark = Plot.plot({
+      ...darkTheme(),
+      width: 160,
+      height: 40,
+      x: { type: "time", label: null, axis: null },
+      y: { label: null, axis: null, zero: true },
+      marks: [
+        Plot.areaY(history, {
+          x: "date",
+          y: "complexity",
+          fill: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
+          fillOpacity: 0.15,
+          curve: "monotone-x",
+        }),
+        Plot.lineY(history, {
+          x: "date",
+          y: "complexity",
+          stroke: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
+          strokeWidth: 1.5,
+          curve: "monotone-x",
+        }),
+        Plot.dot([history[history.length - 1]], {
+          x: "date",
+          y: "complexity",
+          fill: current > oldest ? "var(--accent-5)" : "var(--accent-2)",
+          r: 3,
+        }),
+      ],
+    });
+    item.appendChild(spark);
+
+    grid.appendChild(item);
+  }
+
+  return grid;
+}
+
+// =========================================================================
+// Chart 13: Newcomer timeline
+// =========================================================================
+
+function chartNewcomerTimeline(data) {
+  // Collect all newcomer events across months
+  const newcomers = [];
+  const lastMonth = data.months[data.months.length - 1].month;
+
+  for (const m of data.months) {
+    if (!m.leaderboard_newcomers || m.leaderboard_newcomers.length === 0) continue;
+    // Skip the first month (all files are "new")
+    if (m.month === data.months[0].month && m.leaderboard_newcomers.length > 5) continue;
+
+    // Determine if each newcomer is still in the top 10 at the end
+    const lastTop = new Set(
+      (data.months[data.months.length - 1].top_complex_files || []).map((f) => f.file)
+    );
+
+    for (const n of m.leaderboard_newcomers) {
+      newcomers.push({
+        file: n.file,
+        date: parseMonth(m.month),
+        month: m.month,
+        complexity: n.complexity,
+        rank: n.rank,
+        persistent: lastTop.has(n.file),
+      });
+    }
+  }
+
+  if (newcomers.length === 0) {
+    return document.createTextNode("No leaderboard newcomer events found.");
+  }
+
+  const w = chartWidth();
+  const hasEvents = data.events && data.events.length > 0;
+  const plot = Plot.plot({
+    ...darkTheme(),
+    ...(hasEvents ? { marginTop: 160 } : {}),
+    width: w,
+    height: 280,
+    x: { type: "time", label: null },
+    y: { label: "Complexity at entry", grid: true },
+    marks: [
+      Plot.dot(newcomers, {
+        x: "date",
+        y: "complexity",
+        fill: (d) => d.persistent ? "var(--accent-5)" : "var(--accent-1)",
+        fillOpacity: 0.7,
+        stroke: (d) => d.persistent ? "var(--accent-5)" : "var(--accent-1)",
+        strokeOpacity: 0.9,
+        r: (d) => d.persistent ? 6 : 4,
+        title: (d) =>
+          `${d.file}\n${d.month}: entered at rank #${d.rank}\nComplexity: ${d.complexity}\n${d.persistent ? "Still in top 10" : "Since left top 10"}`,
+      }),
+      ...eventMarks(data.events),
+    ],
+  });
+
+  const wrapper = document.createElement("div");
+  wrapper.appendChild(plot);
+
+  const legend = document.createElement("div");
+  legend.className = "newcomer-legend";
+  legend.innerHTML = `
+    <span><span style="color:var(--accent-5);font-size:1.2em">\u25CF</span> Still in top 10 (persistent problem)</span>
+    <span><span style="color:var(--accent-1);font-size:0.9em">\u25CF</span> Since left top 10 (transient)</span>
+    <span style="opacity:0.6">Clusters indicate periods of quality regression</span>
+  `;
+  wrapper.appendChild(legend);
+
+  return wrapper;
+}
+
+// =========================================================================
+// Section builder helper
+// =========================================================================
+
+function section(title, description, chartContent) {
+  const sec = document.createElement("section");
+  sec.className = "chart-section";
+
+  const h2 = document.createElement("h2");
+  h2.textContent = title;
+  sec.appendChild(h2);
+
+  const desc = document.createElement("div");
+  desc.className = "description";
+  desc.textContent = description;
+  sec.appendChild(desc);
+
+  const container = document.createElement("div");
+  container.className = "chart-container";
+  if (chartContent instanceof Node) {
+    container.appendChild(chartContent);
+  } else {
+    container.textContent = chartContent;
+  }
+  sec.appendChild(container);
+
+  return sec;
+}
+
+// =========================================================================
+// Main render
+// =========================================================================
+
+// =========================================================================
+// Date range filtering — recompute trends client-side for filtered data
+// =========================================================================
+
+function recomputeTrends(months) {
+  const trends = {};
+  const metrics = [
+    "complexity_median", "complexity_p90", "complexity_p99", "complexity_mean",
+    "any_per_kloc", "avg_imports_per_file", "avg_imported_by_per_file",
+    "total_loc", "file_count",
+  ];
+  for (const metric of metrics) {
+    const xs = months.map((_, i) => i);
+    const ys = months.map((m) => m[metric]);
+    const fit = olsFit(xs, ys);
+    if (fit && xs.length >= 3) {
+      // Compute R² and slope SE for annotation
+      const n = xs.length;
+      const mx = xs.reduce((a, b) => a + b, 0) / n;
+      const my = ys.reduce((a, b) => a + b, 0) / n;
+      let ssxx = 0, ssyy = 0, ssxy = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i] - mx, dy = ys[i] - my;
+        ssxx += dx * dx; ssyy += dy * dy; ssxy += dx * dy;
+      }
+      const r_squared = ssyy > 0 ? (ssxy * ssxy) / (ssxx * ssyy) : 0;
+      let sse = 0;
+      for (let i = 0; i < n; i++) {
+        const pred = fit.intercept + fit.slope * xs[i];
+        sse += (ys[i] - pred) ** 2;
+      }
+      const mse = sse / (n - 2);
+      const slope_se = Math.sqrt(mse / ssxx);
+      // t-critical approximation
+      const df = n - 2;
+      const tTable = {1:12.706,2:4.303,3:3.182,4:2.776,5:2.571,6:2.447,7:2.365,8:2.306,9:2.262,10:2.228,15:2.131,20:2.086,30:2.042,60:2.0,120:1.98};
+      let tc = 1.96;
+      const keys = Object.keys(tTable).map(Number).sort((a,b) => a - b);
+      for (let i = keys.length - 1; i >= 0; i--) { if (keys[i] <= df) { tc = tTable[keys[i]]; break; } }
+      trends[metric] = {
+        slope: Math.round(fit.slope * 10000) / 10000,
+        ci_lower: Math.round((fit.slope - tc * slope_se) * 10000) / 10000,
+        ci_upper: Math.round((fit.slope + tc * slope_se) * 10000) / 10000,
+        r_squared: Math.round(r_squared * 10000) / 10000,
+      };
+    }
+  }
+  return trends;
+}
+
+function filterData(fullData, startMonth, endMonth) {
+  const filtered = { ...fullData };
+  filtered.months = fullData.months.filter(
+    (m) => m.month >= startMonth && m.month <= endMonth
+  );
+
+  // Recompute trends for the filtered range
+  filtered.trends = recomputeTrends(filtered.months);
+
+  // Filter leaderboard history to range
+  if (fullData.complexity_leaderboard) {
+    filtered.complexity_leaderboard = fullData.complexity_leaderboard
+      .map((entry) => {
+        const history = entry.history.filter(
+          (h) => h.month >= startMonth && h.month <= endMonth
+        );
+        if (history.length === 0) return null;
+        const lastInRange = filtered.months[filtered.months.length - 1];
+        const lastTop = lastInRange?.top_complex_files || [];
+        const currentInRange = lastTop.find((f) => f.file === entry.file);
+        return {
+          ...entry,
+          history,
+          months_in_top_10: history.length,
+          first_appeared: history[0].month,
+          last_appeared: history[history.length - 1].month,
+          current_rank: currentInRange
+            ? lastTop.indexOf(lastTop.find((f) => f.file === entry.file)) + 1
+            : null,
+          current_complexity: currentInRange
+            ? currentInRange.max_cognitive_complexity
+            : null,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.months_in_top_10 - a.months_in_top_10);
+  }
+
+  // Filter persistent hotspots to range
+  if (fullData.persistent_hotspots) {
+    const hotspotMonths = filtered.months.filter((m) => m.top_hotspots);
+    const fileStats = new Map();
+    for (const m of hotspotMonths) {
+      for (const h of (m.top_hotspots || [])) {
+        const existing = fileStats.get(h.file) || { months: 0, totalCommits: 0, complexities: [], peakScore: 0 };
+        existing.months += 1;
+        existing.totalCommits += h.commits;
+        existing.complexities.push(h.max_cognitive_complexity);
+        existing.peakScore = Math.max(existing.peakScore, h.hotspot_score);
+        fileStats.set(h.file, existing);
+      }
+    }
+    filtered.persistent_hotspots = [];
+    for (const [file, stats] of fileStats) {
+      if (stats.months >= 3) {
+        const avg = stats.complexities.reduce((a, b) => a + b, 0) / stats.complexities.length;
+        filtered.persistent_hotspots.push({
+          file,
+          months_in_top_20: stats.months,
+          total_commits: stats.totalCommits,
+          avg_complexity: Math.round(avg * 100) / 100,
+          peak_hotspot_score: stats.peakScore,
+        });
+      }
+    }
+    filtered.persistent_hotspots.sort((a, b) => b.months_in_top_20 - a.months_in_top_20);
+  }
+
+  // Filter distributions to range
+  if (fullData.distributions) {
+    filtered.distributions = {};
+    for (const [month, bins] of Object.entries(fullData.distributions)) {
+      if (month >= startMonth && month <= endMonth) {
+        filtered.distributions[month] = bins;
+      }
+    }
+  }
+
+  // Filter groups to range
+  if (fullData.groups) {
+    filtered.groups = fullData.groups.map((g) => {
+      const months = g.months.filter(
+        (m) => m.month >= startMonth && m.month <= endMonth
+      );
+      // Recompute group trends
+      const trends = {};
+      const xs = months.map((_, i) => i);
+      for (const metric of ["complexity_median", "complexity_p90", "complexity_mean", "any_per_kloc", "avg_imports_per_file"]) {
+        const ys = months.map((m) => m[metric]);
+        const fit = olsFit(xs, ys);
+        if (fit && xs.length >= 3) {
+          trends[metric] = { slope: Math.round(fit.slope * 10000) / 10000 };
+        }
+      }
+      return { ...g, months, trends };
+    });
+  }
+
+  return filtered;
+}
+
+// =========================================================================
+// Main render
+// =========================================================================
+
+async function render() {
+  const fullData = await loadData();
+  const loadingEl = document.getElementById("loading");
+  const appEl = document.getElementById("app");
+
+  if (!fullData || !fullData.months || fullData.months.length === 0) {
+    loadingEl.textContent =
+      "No data found. Embed data with varves-aggregate.ts --embed, or place a data.json file alongside this HTML.";
+    return;
+  }
+
+  loadingEl.style.display = "none";
+  appEl.style.display = "block";
+
+  // Render events timeline tab
+  renderEventsTimeline(fullData);
+
+  const allMonths = fullData.months.map((m) => m.month);
+
+  // Date range state
+  let startMonth = allMonths[0];
+  let endMonth = allMonths[allMonths.length - 1];
+
+  // Build date range bar
+  const rangeBar = document.createElement("div");
+  rangeBar.className = "date-range-bar";
+
+  const startLabel = document.createElement("label");
+  startLabel.textContent = "From";
+  const startSelect = document.createElement("select");
+  for (const m of allMonths) {
+    const opt = document.createElement("option");
+    opt.value = m; opt.textContent = m;
+    startSelect.appendChild(opt);
+  }
+  startSelect.value = startMonth;
+
+  const endLabel = document.createElement("label");
+  endLabel.textContent = "to";
+  const endSelect = document.createElement("select");
+  for (const m of allMonths) {
+    const opt = document.createElement("option");
+    opt.value = m; opt.textContent = m;
+    endSelect.appendChild(opt);
+  }
+  endSelect.value = endMonth;
+
+  const resetBtn = document.createElement("button");
+  resetBtn.textContent = "Reset";
+
+  const rangeInfo = document.createElement("span");
+  rangeInfo.className = "range-info";
+
+  rangeBar.appendChild(startLabel);
+  rangeBar.appendChild(startSelect);
+  rangeBar.appendChild(endLabel);
+  rangeBar.appendChild(endSelect);
+  rangeBar.appendChild(resetBtn);
+  rangeBar.appendChild(rangeInfo);
+  appEl.appendChild(rangeBar);
+
+  // Chart container — everything below the range bar gets re-rendered
+  const chartArea = document.createElement("div");
+  appEl.appendChild(chartArea);
+
+  function renderDashboard() {
+    chartArea.innerHTML = "";
+
+    const data = (startMonth === allMonths[0] && endMonth === allMonths[allMonths.length - 1])
+      ? fullData
+      : filterData(fullData, startMonth, endMonth);
+
+    const monthCount = data.months.length;
+    rangeInfo.textContent = `${monthCount} months`;
+
+    // Stats bar
+    const statsBar = document.createElement("div");
+    statsBar.className = "stats-bar";
+    statsBar.innerHTML = renderStats(data);
+    chartArea.appendChild(statsBar);
+
+    // Simpson's paradox warnings (if any)
+    const warnings = simpsonsWarnings(data);
+    if (warnings) chartArea.appendChild(warnings);
+
+    // Charts
+    chartArea.appendChild(section(
+      "Codebase growth",
+      "Total lines of code over time. Dashed orange line tracks file count (scaled). Look for acceleration or plateaus.",
+      chartGrowth(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Complexity trend",
+      "Median, P90, and P99 of per-file max cognitive complexity. A rising P90 with stable median suggests new complex files being added.",
+      chartComplexity(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Type discipline",
+      "Explicit 'any' type annotations per 1000 lines. A downward trend indicates improving type coverage.",
+      chartTypeDiscipline(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Code churn",
+      "Monthly file additions (up) and removals (down). High sustained churn may indicate instability or active refactoring.",
+      chartChurn(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Complexity distribution",
+      "How per-file max complexity is distributed at selected snapshots. Watch for a thickening right tail.",
+      chartDistributions(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Module coupling",
+      "Average imports and reverse-imports per file. Rising coupling increases the blast radius of changes.",
+      chartCoupling(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Change volume over time",
+      "Lines added (green, above) and removed (red, below) per month. Dashed yellow line tracks commit count on a scaled axis.",
+      chartChangeVolume(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Hotspot score trend",
+      "P90 and median hotspot scores (commits \u00D7 complexity) over time. Rising P90 means your worst maintenance burdens are growing.",
+      chartHotspotTrend(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Persistent hotspots",
+      "Files appearing in the top 20 hotspots for 3 or more months. These are your highest-priority refactoring targets.",
+      chartPersistentHotspots(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Hotspot scatter plot",
+      "Each dot is a file: x = commits (churn), y = cognitive complexity. Dot size reflects lines added. Top-right quadrant files need attention.",
+      chartHotspotScatter(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Complexity leaderboard",
+      "Bump chart showing rank positions of top complex files over time. Lines fade when a file leaves the top 10. Chronic residents are your biggest risks.",
+      chartBumpChart(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Complexity trajectories",
+      "Sparklines for the current top 10 most complex files. Red = getting worse, green = improving. Shows whether today\u2019s worst offenders are trending in the right direction.",
+      chartSparklines(data)
+    ));
+
+    chartArea.appendChild(section(
+      "Newcomer timeline",
+      "Each dot marks a file entering the complexity top 10. Larger red dots are still in the top 10 today. Clusters suggest periods of quality regression.",
+      chartNewcomerTimeline(data)
+    ));
+  }
+
+  startSelect.addEventListener("change", () => {
+    startMonth = startSelect.value;
+    if (startMonth > endMonth) { endMonth = startMonth; endSelect.value = endMonth; }
+    renderDashboard();
+  });
+
+  endSelect.addEventListener("change", () => {
+    endMonth = endSelect.value;
+    if (endMonth < startMonth) { startMonth = endMonth; startSelect.value = startMonth; }
+    renderDashboard();
+  });
+
+  resetBtn.addEventListener("click", () => {
+    startMonth = allMonths[0];
+    endMonth = allMonths[allMonths.length - 1];
+    startSelect.value = startMonth;
+    endSelect.value = endMonth;
+    renderDashboard();
+  });
+
+  renderDashboard();
+}
+
+// =========================================================================
+// Presentation mode toggle
+// =========================================================================
+
+document.getElementById("btn-presentation").addEventListener("click", () => {
+  document.body.classList.toggle("presentation");
+  const btn = document.getElementById("btn-presentation");
+  btn.textContent = document.body.classList.contains("presentation") ? "Exit" : "Present";
+});
+
+// =========================================================================
+// Events timeline rendering
+// =========================================================================
+
+function renderEventsTimeline(data) {
+  const container = document.getElementById("events-timeline");
+  if (!container) return;
+
+  const events = data?.events;
+  if (!events || events.length === 0) {
+    container.textContent = "No events data. Pass --events to the aggregator.";
+    return;
+  }
+
+  const timeline = document.createElement("div");
+  timeline.className = "events-timeline";
+
+  // Legend
+  const legend = document.createElement("div");
+  legend.className = "events-legend";
+  const types = [...new Set(events.map((e) => e.type).filter(Boolean))];
+  for (const t of types) {
+    const color = EVENT_TYPE_COLORS[t] || "var(--fg-muted)";
+    const span = document.createElement("span");
+    span.innerHTML = `<span class="dot" style="background:${color}"></span> ${t}`;
+    legend.appendChild(span);
+  }
+  container.appendChild(legend);
+
+  // Group by year
+  const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+  let currentYear = null;
+
+  for (const ev of sorted) {
+    const year = ev.date.substring(0, 4);
+    if (year !== currentYear) {
+      currentYear = year;
+      const yearEl = document.createElement("div");
+      yearEl.className = "tl-year";
+      yearEl.textContent = year;
+      timeline.appendChild(yearEl);
+    }
+
+    const item = document.createElement("div");
+    item.className = "tl-item";
+    item.dataset.type = ev.type || "";
+
+    const dateEl = document.createElement("span");
+    dateEl.className = "tl-date";
+    dateEl.textContent = ev.date;
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "tl-label";
+    labelEl.textContent = ev.label;
+
+    const typeEl = document.createElement("span");
+    typeEl.className = "tl-type";
+    typeEl.dataset.type = ev.type || "";
+    typeEl.textContent = ev.type || "";
+
+    item.appendChild(dateEl);
+    item.appendChild(labelEl);
+    item.appendChild(typeEl);
+    timeline.appendChild(item);
+  }
+
+  container.appendChild(timeline);
+}
+
+// =========================================================================
+// Tab switching
+// =========================================================================
+
+{
+  const tabBar = document.getElementById("tab-bar");
+  const scrollPositions = new Map();
+
+  tabBar.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-tab]");
+    if (!btn) return;
+    const target = btn.dataset.tab;
+
+    // Save scroll position of current tab
+    const currentBtn = tabBar.querySelector("button.active");
+    if (currentBtn) {
+      scrollPositions.set(currentBtn.dataset.tab, window.scrollY);
+    }
+
+    // Toggle active states
+    for (const b of tabBar.querySelectorAll("button")) b.classList.remove("active");
+    btn.classList.add("active");
+
+    for (const pane of document.querySelectorAll(".tab-content")) {
+      pane.classList.toggle("active", pane.id === `tab-${target}`);
+    }
+
+    // Restore scroll position for target tab
+    const saved = scrollPositions.get(target);
+    window.scrollTo(0, saved ?? 0);
+  });
+}
+
+// =========================================================================
+// KaTeX rendering for statistics guide
+// =========================================================================
+
+function renderKaTeX() {
+  if (typeof katex === "undefined") {
+    // KaTeX not loaded yet, retry
+    setTimeout(renderKaTeX, 100);
+    return;
+  }
+
+  // Inline math: elements with data-expr attribute
+  for (const el of document.querySelectorAll(".katex-inline[data-expr]")) {
+    katex.render(el.dataset.expr, el, { throwOnError: false, displayMode: false });
+  }
+
+  // Display math: elements with data-display-expr attribute
+  for (const el of document.querySelectorAll("[data-display-expr]")) {
+    katex.render(el.dataset.displayExpr, el, { throwOnError: false, displayMode: true });
+  }
+}
+
+renderKaTeX();
+
+// =========================================================================
+// Go
+// =========================================================================
+
+render();
+</script>
+
+</body>
+</html>

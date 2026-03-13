@@ -1,0 +1,1363 @@
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use indicatif::{ProgressBar, ProgressStyle};
+
+use crate::stats::{
+    self, bootstrap_ci, build_histogram, cohens_d, fit_trend, mean, median, percentile,
+    rolling_average, round2, round4, TrendLine,
+};
+use crate::types::*;
+
+// ── Constants ───────────────────────────────────────────────────────
+
+const TREND_METRICS: &[&str] = &[
+    "complexity_median",
+    "complexity_p90",
+    "complexity_p99",
+    "complexity_mean",
+    "any_per_kloc",
+    "avg_imports_per_file",
+    "avg_imported_by_per_file",
+    "total_loc",
+    "file_count",
+];
+
+const CI_METRICS: &[&str] = &[
+    "complexity_median",
+    "complexity_p90",
+    "complexity_mean",
+    "any_per_kloc",
+    "avg_imports_per_file",
+];
+
+const SIMPSONS_METRICS: &[&str] = &[
+    "complexity_median",
+    "complexity_p90",
+    "any_per_kloc",
+    "avg_imports_per_file",
+];
+
+const GROUP_TREND_METRICS: &[&str] = &[
+    "complexity_median",
+    "complexity_p90",
+    "complexity_mean",
+    "any_per_kloc",
+    "avg_imports_per_file",
+];
+
+const ROLLING_WINDOW: usize = 3;
+const HOTSPOT_TOP_N: usize = 20;
+const LEADERBOARD_TOP_N: usize = 10;
+const PERSISTENT_HOTSPOT_MIN_MONTHS: usize = 3;
+const EFFECT_SIZE_WINDOW: usize = 6;
+const HISTOGRAM_BIN_WIDTH: f64 = 5.0;
+const BOOTSTRAP_RESAMPLES: usize = 1000;
+
+// ── Public entry point ──────────────────────────────────────────────
+
+/// Aggregate snapshots, churn data, and events into a full report.
+pub fn aggregate_all(
+    snapshots: &[Snapshot],
+    churn: Option<&ChurnReport>,
+    events: &[EventAnnotation],
+    group_depth: usize,
+) -> Result<AggregatedOutput> {
+    // Build churn lookup: month -> ChurnInterval.
+    let churn_map: HashMap<&str, &ChurnInterval> = churn
+        .map(|c| {
+            c.intervals
+                .iter()
+                .map(|i| (i.month.as_str(), i))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // 1. Aggregate each month.
+    let mut months: Vec<MonthAggregate> = Vec::with_capacity(snapshots.len());
+    let mut prev_paths: Option<HashSet<String>> = None;
+
+    for snap in snapshots {
+        if snap.error.is_some() {
+            continue;
+        }
+        let churn_interval = churn_map.get(snap.month.as_str()).copied();
+        let month_agg = aggregate_month(snap, churn_interval, prev_paths.as_ref());
+        prev_paths = Some(snap.files.iter().map(|f| f.file.clone()).collect());
+        months.push(month_agg);
+    }
+
+    // 2. Bootstrap CIs per month.
+    compute_bootstrap_cis(&mut months, snapshots);
+
+    // 3. Rolling averages.
+    compute_rolling_averages(&mut months);
+
+    // 4. Distributions.
+    let distributions = compute_distributions(&months, snapshots);
+
+    // 5. Leaderboard changes (newcomers/departures).
+    compute_leaderboard_changes(&mut months, snapshots);
+
+    // 6. Full leaderboard.
+    let complexity_leaderboard = compute_leaderboard(&months);
+
+    // 7. Persistent hotspots.
+    let persistent_hotspots = compute_persistent_hotspots(&months);
+
+    // 8. Global trends.
+    let trends = compute_trends(&months);
+
+    // Filter events to the report's date range.
+    let filtered_events: Vec<EventAnnotation> = if let (Some(first), Some(last)) =
+        (months.first(), months.last())
+    {
+        events
+            .iter()
+            .filter(|ev| {
+                let event_month = &ev.date[..7.min(ev.date.len())];
+                event_month >= first.month.as_str() && event_month <= last.month.as_str()
+            })
+            .cloned()
+            .collect()
+    } else {
+        events.to_vec()
+    };
+
+    // 9. Segment trends.
+    let segment_trends = compute_segment_trends(&months, &filtered_events);
+
+    // 10. Effect sizes.
+    let effect_sizes = compute_effect_sizes(snapshots, &filtered_events, &months);
+
+    // 11. Groups.
+    let groups = compute_groups(snapshots, &months, group_depth);
+
+    // 12. Simpson's paradox.
+    let simpsons_paradox_warnings = detect_simpsons_paradox(&trends, &groups);
+
+    Ok(AggregatedOutput {
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        months,
+        distributions,
+        events: filtered_events,
+        persistent_hotspots,
+        complexity_leaderboard,
+        trends,
+        segment_trends,
+        effect_sizes,
+        groups,
+        simpsons_paradox_warnings,
+    })
+}
+
+// ── Per-month aggregation ───────────────────────────────────────────
+
+fn aggregate_month(
+    snap: &Snapshot,
+    churn_interval: Option<&ChurnInterval>,
+    prev_paths: Option<&HashSet<String>>,
+) -> MonthAggregate {
+    let files = &snap.files;
+    let file_count = files.len();
+
+    let total_loc: usize = files.iter().map(|f| f.loc).sum();
+    let total_blank_lines: usize = files.iter().map(|f| f.blank_lines).sum();
+    let total_functions: usize = files.iter().map(|f| f.functions).sum();
+    let total_any_count: usize = files.iter().map(|f| f.any_count).sum();
+    let any_per_kloc = if total_loc > 0 {
+        round2((total_any_count as f64 / total_loc as f64) * 1000.0)
+    } else {
+        0.0
+    };
+
+    // Complexity stats (only files with functions > 0).
+    let mut complexities: Vec<f64> = files
+        .iter()
+        .filter(|f| f.functions > 0)
+        .map(|f| f.max_cognitive_complexity as f64)
+        .collect();
+    complexities.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+    let complexity_median = round2(median(&complexities));
+    let complexity_p90 = round2(percentile(&complexities, 90.0));
+    let complexity_p99 = round2(percentile(&complexities, 99.0));
+    let complexity_mean = round2(mean(&complexities));
+
+    // Import stats.
+    let total_imports: usize = files.iter().map(|f| f.imports.len()).sum();
+    let total_imported_by: usize = files.iter().map(|f| f.imported_by.len()).sum();
+    let avg_imports_per_file = if file_count > 0 {
+        round2(total_imports as f64 / file_count as f64)
+    } else {
+        0.0
+    };
+    let avg_imported_by_per_file = if file_count > 0 {
+        round2(total_imported_by as f64 / file_count as f64)
+    } else {
+        0.0
+    };
+
+    // File churn (new/removed/surviving).
+    let (new_files, removed_files, surviving_files, churn_ratio) =
+        if let Some(prev) = prev_paths {
+            let current_paths: HashSet<&str> = files.iter().map(|f| f.file.as_str()).collect();
+            let new = current_paths.iter().filter(|p| !prev.contains(**p)).count();
+            let removed = prev.iter().filter(|p| !current_paths.contains(p.as_str())).count();
+            let surviving = current_paths.iter().filter(|p| prev.contains(**p)).count();
+            let ratio = if !prev.is_empty() {
+                round2((new + removed) as f64 / prev.len() as f64)
+            } else {
+                0.0
+            };
+            (Some(new), Some(removed), Some(surviving), Some(ratio))
+        } else {
+            (None, None, None, None)
+        };
+
+    // Churn data.
+    let (total_commits, files_changed, total_lines_added, total_lines_removed, change_volume) =
+        if let Some(ci) = churn_interval {
+            let la: usize = ci.files.iter().map(|f| f.lines_added).sum();
+            let lr: usize = ci.files.iter().map(|f| f.lines_removed).sum();
+            (
+                Some(ci.total_commits),
+                Some(ci.files.len()),
+                Some(la),
+                Some(lr),
+                Some(la + lr),
+            )
+        } else {
+            (None, None, None, None, None)
+        };
+
+    // Hotspots.
+    let (top_hotspots, hotspot_summary) = if let Some(ci) = churn_interval {
+        let file_map: HashMap<&str, &FileMetrics> =
+            files.iter().map(|f| (f.file.as_str(), f)).collect();
+        let mut hotspots: Vec<HotspotEntry> = ci
+            .files
+            .iter()
+            .filter_map(|cf| {
+                let fm = file_map.get(cf.file.as_str())?;
+                let score = cf.commits as u64 * fm.max_cognitive_complexity as u64;
+                Some(HotspotEntry {
+                    file: cf.file.clone(),
+                    commits: cf.commits,
+                    lines_added: cf.lines_added,
+                    lines_removed: cf.lines_removed,
+                    distinct_authors: cf.distinct_authors,
+                    max_cognitive_complexity: fm.max_cognitive_complexity,
+                    hotspot_score: score,
+                })
+            })
+            .collect();
+        hotspots.sort_by(|a, b| b.hotspot_score.cmp(&a.hotspot_score));
+        hotspots.truncate(HOTSPOT_TOP_N);
+
+        let scores: Vec<f64> = hotspots
+            .iter()
+            .filter(|h| h.hotspot_score > 0)
+            .map(|h| h.hotspot_score as f64)
+            .collect();
+        let mut sorted_scores = scores.clone();
+        sorted_scores.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+        let summary = HotspotSummary {
+            mean_hotspot_score: round2(mean(&scores)),
+            median_hotspot_score: median(&sorted_scores),
+            p90_hotspot_score: round2(percentile(&sorted_scores, 90.0)),
+        };
+
+        (Some(hotspots), Some(summary))
+    } else {
+        (Some(Vec::new()), Some(HotspotSummary {
+            mean_hotspot_score: 0.0,
+            median_hotspot_score: 0.0,
+            p90_hotspot_score: 0.0,
+        }))
+    };
+
+    // Top complex files.
+    let mut by_complexity: Vec<&FileMetrics> = files.iter()
+        .filter(|f| f.functions > 0)
+        .collect();
+    by_complexity.sort_by(|a, b| {
+        b.max_cognitive_complexity
+            .cmp(&a.max_cognitive_complexity)
+            .then_with(|| a.file.cmp(&b.file))
+    });
+    let top_complex_files: Vec<TopComplexFile> = by_complexity
+        .iter()
+        .take(LEADERBOARD_TOP_N)
+        .map(|f| TopComplexFile {
+            file: f.file.clone(),
+            max_cognitive_complexity: f.max_cognitive_complexity,
+            avg_cognitive_complexity: round2(f.avg_cognitive_complexity),
+            loc: f.loc,
+            functions: f.functions,
+            any_count: f.any_count,
+        })
+        .collect();
+
+    MonthAggregate {
+        month: snap.month.clone(),
+        commit: snap.commit.clone(),
+        file_count,
+        total_loc,
+        total_blank_lines,
+        total_functions,
+        total_any_count,
+        any_per_kloc,
+        complexity_median,
+        complexity_p90,
+        complexity_p99,
+        complexity_mean,
+        avg_imports_per_file,
+        avg_imported_by_per_file,
+        new_files,
+        removed_files,
+        surviving_files,
+        churn_ratio,
+        total_commits,
+        files_changed,
+        total_lines_added,
+        total_lines_removed,
+        change_volume,
+        top_hotspots,
+        hotspot_summary,
+        top_complex_files,
+        leaderboard_newcomers: Vec::new(),
+        leaderboard_departures: Vec::new(),
+        rolling_avg: HashMap::new(),
+        ci: HashMap::new(),
+    }
+}
+
+// ── Bootstrap CIs ───────────────────────────────────────────────────
+
+fn compute_bootstrap_cis(months: &mut [MonthAggregate], snapshots: &[Snapshot]) {
+    // Build a mapping from month string to snapshot (skip error stubs).
+    let snap_map: HashMap<&str, &Snapshot> = snapshots
+        .iter()
+        .filter(|s| s.error.is_none())
+        .map(|s| (s.month.as_str(), s))
+        .collect();
+
+    let pb = ProgressBar::new(months.len() as u64)
+        .with_style(
+            ProgressStyle::with_template(
+                "{bar:40.cyan/dim} {pos}/{len} months  bootstrap CIs  [{elapsed_precise}]",
+            )
+            .unwrap()
+            .progress_chars("━╸─"),
+        );
+
+    for month in months.iter_mut() {
+        pb.inc(1);
+        let snap = match snap_map.get(month.month.as_str()) {
+            Some(s) => s,
+            None => continue,
+        };
+
+        let complexities: Vec<f64> = snap
+            .files
+            .iter()
+            .filter(|f| f.functions > 0)
+            .map(|f| f.max_cognitive_complexity as f64)
+            .collect();
+
+        let imports: Vec<f64> = snap.files.iter().map(|f| f.imports.len() as f64).collect();
+
+        for &metric in CI_METRICS {
+            let ci = match metric {
+                "complexity_median" => bootstrap_ci(&complexities, stats::median, BOOTSTRAP_RESAMPLES),
+                "complexity_p90" => {
+                    bootstrap_ci(&complexities, |s| percentile(s, 90.0), BOOTSTRAP_RESAMPLES)
+                }
+                "complexity_mean" => bootstrap_ci(&complexities, stats::mean, BOOTSTRAP_RESAMPLES),
+                "any_per_kloc" => {
+                    // For any_per_kloc, bootstrap over per-file any/loc ratios.
+                    let values: Vec<f64> = snap
+                        .files
+                        .iter()
+                        .filter(|f| f.loc > 0)
+                        .map(|f| (f.any_count as f64 / f.loc as f64) * 1000.0)
+                        .collect();
+                    bootstrap_ci(&values, stats::mean, BOOTSTRAP_RESAMPLES)
+                }
+                "avg_imports_per_file" => {
+                    bootstrap_ci(&imports, stats::mean, BOOTSTRAP_RESAMPLES)
+                }
+                _ => None,
+            };
+            month.ci.insert(metric.to_string(), ci);
+        }
+    }
+    pb.finish_and_clear();
+}
+
+// ── Rolling averages ────────────────────────────────────────────────
+
+fn compute_rolling_averages(months: &mut [MonthAggregate]) {
+    for &metric in TREND_METRICS {
+        let values: Vec<Option<f64>> = months
+            .iter()
+            .map(|m| Some(extract_metric(m, metric)))
+            .collect();
+        let rolled = rolling_average(&values, ROLLING_WINDOW);
+        for (i, val) in rolled.into_iter().enumerate() {
+            months[i].rolling_avg.insert(metric.to_string(), val);
+        }
+    }
+}
+
+// ── Distributions ───────────────────────────────────────────────────
+
+fn compute_distributions(
+    months: &[MonthAggregate],
+    snapshots: &[Snapshot],
+) -> HashMap<String, Vec<stats::HistogramBin>> {
+    let selected = select_distribution_months(months);
+    let snap_map: HashMap<&str, &Snapshot> = snapshots
+        .iter()
+        .filter(|s| s.error.is_none())
+        .map(|s| (s.month.as_str(), s))
+        .collect();
+
+    // Global max complexity for bin range.
+    let global_max: f64 = snapshots
+        .iter()
+        .flat_map(|s| s.files.iter())
+        .filter(|f| f.functions > 0)
+        .map(|f| f.max_cognitive_complexity as f64)
+        .fold(0.0_f64, f64::max);
+
+    let mut distributions = HashMap::new();
+    for month_str in &selected {
+        if let Some(snap) = snap_map.get(month_str.as_str()) {
+            let complexities: Vec<f64> = snap
+                .files
+                .iter()
+                .filter(|f| f.functions > 0)
+                .map(|f| f.max_cognitive_complexity as f64)
+                .collect();
+            let histogram = build_histogram(&complexities, HISTOGRAM_BIN_WIDTH, global_max);
+            distributions.insert(month_str.clone(), histogram);
+        }
+    }
+    distributions
+}
+
+/// Select distribution months: first, last, plus yearly intervals.
+fn select_distribution_months(months: &[MonthAggregate]) -> Vec<String> {
+    if months.is_empty() {
+        return Vec::new();
+    }
+    let first = &months[0].month;
+    let last = &months[months.len() - 1].month;
+
+    let mut targets = vec![first.clone()];
+
+    // Add yearly intervals.
+    if let (Some(first_year), Some(last_year)) = (
+        first.get(..4).and_then(|s| s.parse::<i32>().ok()),
+        last.get(..4).and_then(|s| s.parse::<i32>().ok()),
+    ) {
+        let first_month_num: u32 = first.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
+        let mut year = first_year + 1;
+        while year <= last_year + 1 {
+            let target = format!("{:04}-{:02}", year, first_month_num);
+            if target.as_str() >= last.as_str() {
+                break;
+            }
+            // Find closest existing month.
+            let closest = months
+                .iter()
+                .min_by_key(|m| {
+                    let diff = month_distance(&m.month, &target);
+                    diff.unsigned_abs()
+                })
+                .map(|m| m.month.clone());
+            if let Some(c) = closest.filter(|c| !targets.contains(c)) {
+                targets.push(c);
+            }
+            year += 1;
+        }
+    }
+
+    if !targets.contains(last) {
+        targets.push(last.clone());
+    }
+    targets
+}
+
+/// Approximate distance in months between two YYYY-MM strings.
+fn month_distance(a: &str, b: &str) -> i32 {
+    let parse = |s: &str| -> (i32, i32) {
+        let y: i32 = s.get(..4).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let m: i32 = s.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(0);
+        (y, m)
+    };
+    let (ya, ma) = parse(a);
+    let (yb, mb) = parse(b);
+    (ya * 12 + ma) - (yb * 12 + mb)
+}
+
+// ── Leaderboard changes ─────────────────────────────────────────────
+
+fn compute_leaderboard_changes(months: &mut [MonthAggregate], snapshots: &[Snapshot]) {
+    let snap_map: HashMap<&str, &Snapshot> = snapshots
+        .iter()
+        .filter(|s| s.error.is_none())
+        .map(|s| (s.month.as_str(), s))
+        .collect();
+
+    for i in 0..months.len() {
+        let current_top: Vec<(String, u32, usize)> = months[i]
+            .top_complex_files
+            .iter()
+            .enumerate()
+            .map(|(rank, f)| (f.file.clone(), f.max_cognitive_complexity, rank + 1))
+            .collect();
+        let current_files: HashSet<&str> = current_top.iter().map(|(f, _, _)| f.as_str()).collect();
+
+        if i == 0 {
+            // First month: all are newcomers.
+            months[i].leaderboard_newcomers = current_top
+                .iter()
+                .map(|(file, complexity, rank)| LeaderboardNewcomer {
+                    file: file.clone(),
+                    complexity: *complexity,
+                    rank: *rank,
+                })
+                .collect();
+            continue;
+        }
+
+        let prev_top: HashSet<String> = months[i - 1]
+            .top_complex_files
+            .iter()
+            .map(|f| f.file.clone())
+            .collect();
+
+        // Newcomers: in current top 10, not in previous top 10.
+        months[i].leaderboard_newcomers = current_top
+            .iter()
+            .filter(|(file, _, _)| !prev_top.contains(file.as_str()))
+            .map(|(file, complexity, rank)| LeaderboardNewcomer {
+                file: file.clone(),
+                complexity: *complexity,
+                rank: *rank,
+            })
+            .collect();
+
+        // Departures: in previous top 10, not in current top 10.
+        let current_snap = snap_map.get(months[i].month.as_str());
+        let current_file_map: HashMap<&str, &FileMetrics> = current_snap
+            .map(|s| s.files.iter().map(|f| (f.file.as_str(), f)).collect())
+            .unwrap_or_default();
+
+        months[i].leaderboard_departures = months[i - 1]
+            .top_complex_files
+            .iter()
+            .filter(|f| !current_files.contains(f.file.as_str()))
+            .map(|f| {
+                let reason = if let Some(current_file) = current_file_map.get(f.file.as_str()) {
+                    if current_file.max_cognitive_complexity < f.max_cognitive_complexity {
+                        "refactored"
+                    } else {
+                        "displaced"
+                    }
+                } else {
+                    "deleted"
+                };
+                LeaderboardDeparture {
+                    file: f.file.clone(),
+                    complexity: f.max_cognitive_complexity,
+                    reason: reason.to_string(),
+                }
+            })
+            .collect();
+    }
+}
+
+// ── Full leaderboard ────────────────────────────────────────────────
+
+fn compute_leaderboard(months: &[MonthAggregate]) -> Vec<LeaderboardEntry> {
+    // Track all files that ever appeared in top 10.
+    let mut file_data: HashMap<String, LeaderboardEntry> = HashMap::new();
+
+    for month in months {
+        for (rank_idx, tcf) in month.top_complex_files.iter().enumerate() {
+            let rank = rank_idx + 1;
+            let entry = file_data.entry(tcf.file.clone()).or_insert_with(|| {
+                LeaderboardEntry {
+                    file: tcf.file.clone(),
+                    first_appeared: month.month.clone(),
+                    last_appeared: month.month.clone(),
+                    months_in_top_10: 0,
+                    peak_rank: rank,
+                    current_rank: None,
+                    current_complexity: None,
+                    history: Vec::new(),
+                }
+            });
+            entry.last_appeared = month.month.clone();
+            entry.months_in_top_10 += 1;
+            if rank < entry.peak_rank {
+                entry.peak_rank = rank;
+            }
+            entry.history.push(LeaderboardHistoryEntry {
+                month: month.month.clone(),
+                rank,
+                complexity: tcf.max_cognitive_complexity,
+            });
+        }
+    }
+
+    // Set current_rank and current_complexity from the last month.
+    if let Some(last_month) = months.last() {
+        for (rank_idx, tcf) in last_month.top_complex_files.iter().enumerate() {
+            if let Some(entry) = file_data.get_mut(&tcf.file) {
+                entry.current_rank = Some(rank_idx + 1);
+                entry.current_complexity = Some(tcf.max_cognitive_complexity);
+            }
+        }
+    }
+
+    let mut entries: Vec<LeaderboardEntry> = file_data.into_values().collect();
+    entries.sort_by(|a, b| b.months_in_top_10.cmp(&a.months_in_top_10).then_with(|| a.peak_rank.cmp(&b.peak_rank)));
+    entries
+}
+
+// ── Persistent hotspots ─────────────────────────────────────────────
+
+fn compute_persistent_hotspots(months: &[MonthAggregate]) -> Vec<PersistentHotspot> {
+    let mut file_data: HashMap<String, (usize, usize, Vec<f64>, u64)> = HashMap::new();
+
+    for month in months {
+        if let Some(hotspots) = &month.top_hotspots {
+            for h in hotspots {
+                let entry = file_data
+                    .entry(h.file.clone())
+                    .or_insert((0, 0, Vec::new(), 0));
+                entry.0 += 1; // months_in_top_20
+                entry.1 += h.commits; // total_commits
+                entry.2.push(h.hotspot_score as f64); // complexities for avg
+                if h.hotspot_score > entry.3 {
+                    entry.3 = h.hotspot_score; // peak
+                }
+            }
+        }
+    }
+
+    let mut result: Vec<PersistentHotspot> = file_data
+        .into_iter()
+        .filter(|(_, (months_count, _, _, _))| *months_count >= PERSISTENT_HOTSPOT_MIN_MONTHS)
+        .map(|(file, (months_in_top_20, total_commits, scores, peak))| {
+            PersistentHotspot {
+                file,
+                months_in_top_20,
+                total_commits,
+                avg_complexity: round2(mean(&scores)),
+                peak_hotspot_score: peak,
+            }
+        })
+        .collect();
+    result.sort_by(|a, b| {
+        b.months_in_top_20
+            .cmp(&a.months_in_top_20)
+            .then_with(|| b.peak_hotspot_score.cmp(&a.peak_hotspot_score))
+    });
+    result
+}
+
+// ── Trends ──────────────────────────────────────────────────────────
+
+fn compute_trends(months: &[MonthAggregate]) -> HashMap<String, TrendLine> {
+    let xs: Vec<f64> = (0..months.len()).map(|i| i as f64).collect();
+    let mut trends = HashMap::new();
+    for &metric in TREND_METRICS {
+        let ys: Vec<f64> = months.iter().map(|m| extract_metric(m, metric)).collect();
+        if let Some(trend) = fit_trend(&xs, &ys) {
+            trends.insert(metric.to_string(), trend);
+        }
+    }
+    trends
+}
+
+fn compute_segment_trends(
+    months: &[MonthAggregate],
+    events: &[EventAnnotation],
+) -> HashMap<String, Vec<SegmentTrend>> {
+    if events.is_empty() || months.is_empty() {
+        return TREND_METRICS
+            .iter()
+            .map(|m| (m.to_string(), Vec::new()))
+            .collect();
+    }
+
+    // Sort events by date.
+    let mut sorted_events: Vec<&EventAnnotation> = events.iter().collect();
+    sorted_events.sort_by(|a, b| a.date.cmp(&b.date));
+
+    // Find month indices for each event.
+    let event_indices: Vec<(usize, &str)> = sorted_events
+        .iter()
+        .filter_map(|ev| {
+            let event_month = &ev.date[..7]; // YYYY-MM
+            months
+                .iter()
+                .position(|m| m.month.as_str() >= event_month)
+                .map(|idx| (idx, ev.label.as_str()))
+        })
+        .collect();
+
+    // Build segment boundaries.
+    let mut boundaries: Vec<(usize, usize, String)> = Vec::new();
+    let n = months.len();
+
+    if event_indices.is_empty() {
+        return TREND_METRICS
+            .iter()
+            .map(|m| (m.to_string(), Vec::new()))
+            .collect();
+    }
+
+    // Start → first event.
+    boundaries.push((0, event_indices[0].0, format!("start → {}", event_indices[0].1)));
+
+    // Between events.
+    for i in 0..event_indices.len() - 1 {
+        boundaries.push((
+            event_indices[i].0,
+            event_indices[i + 1].0,
+            format!("{} → {}", event_indices[i].1, event_indices[i + 1].1),
+        ));
+    }
+
+    // Last event → end.
+    let last = &event_indices[event_indices.len() - 1];
+    boundaries.push((last.0, n, format!("{} → end", last.1)));
+
+    let mut result = HashMap::new();
+    for &metric in TREND_METRICS {
+        let ys: Vec<f64> = months.iter().map(|m| extract_metric(m, metric)).collect();
+        let mut segments = Vec::new();
+        for (start, end, label) in &boundaries {
+            let seg_len = end - start;
+            if seg_len < 3 {
+                continue;
+            }
+            let seg_xs: Vec<f64> = (0..seg_len).map(|i| i as f64).collect();
+            let seg_ys: Vec<f64> = ys[*start..*end].to_vec();
+            if let Some(trend) = fit_trend(&seg_xs, &seg_ys) {
+                segments.push(SegmentTrend {
+                    segment: label.clone(),
+                    from_month: months[*start].month.clone(),
+                    to_month: months[end - 1].month.clone(),
+                    slope: trend.slope,
+                    ci_lower: trend.ci_lower,
+                    ci_upper: trend.ci_upper,
+                    r_squared: trend.r_squared,
+                    n: seg_len,
+                });
+            }
+        }
+        result.insert(metric.to_string(), segments);
+    }
+    result
+}
+
+// ── Effect sizes ────────────────────────────────────────────────────
+
+fn compute_effect_sizes(
+    snapshots: &[Snapshot],
+    events: &[EventAnnotation],
+    months: &[MonthAggregate],
+) -> EffectSizes {
+    let valid_snaps: Vec<&Snapshot> = snapshots.iter().filter(|s| s.error.is_none()).collect();
+
+    // First vs last.
+    let first_vs_last = if valid_snaps.len() >= 2 {
+        let first = valid_snaps[0];
+        let last = valid_snaps[valid_snaps.len() - 1];
+        let a: Vec<f64> = first
+            .files
+            .iter()
+            .filter(|f| f.functions > 0)
+            .map(|f| f.max_cognitive_complexity as f64)
+            .collect();
+        let b: Vec<f64> = last
+            .files
+            .iter()
+            .filter(|f| f.functions > 0)
+            .map(|f| f.max_cognitive_complexity as f64)
+            .collect();
+        EffectSizeEntry {
+            label: format!("{} vs {}", first.month, last.month),
+            cohens_d: round4(cohens_d(&a, &b)),
+            n_before: a.len(),
+            n_after: b.len(),
+        }
+    } else {
+        EffectSizeEntry {
+            label: String::new(),
+            cohens_d: 0.0,
+            n_before: 0,
+            n_after: 0,
+        }
+    };
+
+    // Per-event effect sizes.
+    let snap_month_map: HashMap<&str, &Snapshot> = valid_snaps
+        .iter()
+        .map(|s| (s.month.as_str(), *s))
+        .collect();
+
+    let mut per_event = Vec::new();
+    for ev in events {
+        let event_month = &ev.date[..7];
+        let event_idx = months
+            .iter()
+            .position(|m| m.month.as_str() >= event_month);
+        let event_idx = match event_idx {
+            Some(idx) => idx,
+            None => continue,
+        };
+
+        // 6 months before: event_idx-6 to event_idx-1.
+        let before_start = event_idx.saturating_sub(EFFECT_SIZE_WINDOW);
+        let before_end = event_idx;
+        // 6 months after: event_idx to event_idx+5.
+        let after_start = event_idx;
+        let after_end = (event_idx + EFFECT_SIZE_WINDOW).min(months.len());
+
+        let mut before_vals = Vec::new();
+        for m in &months[before_start..before_end] {
+            if let Some(snap) = snap_month_map.get(m.month.as_str()) {
+                for f in &snap.files {
+                    if f.functions > 0 {
+                        before_vals.push(f.max_cognitive_complexity as f64);
+                    }
+                }
+            }
+        }
+
+        let mut after_vals = Vec::new();
+        for m in &months[after_start..after_end] {
+            if let Some(snap) = snap_month_map.get(m.month.as_str()) {
+                for f in &snap.files {
+                    if f.functions > 0 {
+                        after_vals.push(f.max_cognitive_complexity as f64);
+                    }
+                }
+            }
+        }
+
+        per_event.push(EffectSizeEntry {
+            label: ev.label.clone(),
+            cohens_d: round4(cohens_d(&before_vals, &after_vals)),
+            n_before: before_vals.len(),
+            n_after: after_vals.len(),
+        });
+    }
+
+    EffectSizes {
+        first_vs_last,
+        per_event,
+    }
+}
+
+// ── Groups ──────────────────────────────────────────────────────────
+
+fn file_group(path: &str, depth: usize) -> String {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() <= depth {
+        path.to_string()
+    } else {
+        parts[..depth].join("/")
+    }
+}
+
+fn compute_groups(
+    snapshots: &[Snapshot],
+    _months: &[MonthAggregate],
+    group_depth: usize,
+) -> Vec<GroupData> {
+    let valid_snaps: Vec<&Snapshot> = snapshots.iter().filter(|s| s.error.is_none()).collect();
+
+    // Collect all groups and their per-month data.
+    let mut group_months: HashMap<String, Vec<GroupMonthAggregate>> = HashMap::new();
+    let mut group_max_file_count: HashMap<String, usize> = HashMap::new();
+
+    for snap in &valid_snaps {
+        // Group files in this snapshot.
+        let mut grouped: HashMap<String, Vec<&FileMetrics>> = HashMap::new();
+        for f in &snap.files {
+            let group = file_group(&f.file, group_depth);
+            grouped.entry(group).or_default().push(f);
+        }
+
+        for (group, files) in &grouped {
+            let fc = files.len();
+            let total_loc: usize = files.iter().map(|f| f.loc).sum();
+            let total_any: usize = files.iter().map(|f| f.any_count).sum();
+            let total_imports: usize = files.iter().map(|f| f.imports.len()).sum();
+
+            let mut complexities: Vec<f64> = files
+                .iter()
+                .filter(|f| f.functions > 0)
+                .map(|f| f.max_cognitive_complexity as f64)
+                .collect();
+            complexities.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+            let gma = GroupMonthAggregate {
+                month: snap.month.clone(),
+                file_count: fc,
+                total_loc,
+                complexity_median: round2(median(&complexities)),
+                complexity_p90: round2(percentile(&complexities, 90.0)),
+                complexity_mean: round2(mean(&complexities)),
+                any_per_kloc: if total_loc > 0 {
+                    round2((total_any as f64 / total_loc as f64) * 1000.0)
+                } else {
+                    0.0
+                },
+                avg_imports_per_file: if fc > 0 {
+                    round2(total_imports as f64 / fc as f64)
+                } else {
+                    0.0
+                },
+            };
+
+            group_months.entry(group.clone()).or_default().push(gma);
+            let max_fc = group_max_file_count.entry(group.clone()).or_insert(0);
+            if fc > *max_fc {
+                *max_fc = fc;
+            }
+        }
+
+        // Ensure all known groups have an entry for this month (even if 0 files).
+        for group in group_months.keys().cloned().collect::<Vec<_>>() {
+            let entries = group_months.get(&group).unwrap();
+            if entries.last().map(|e| e.month.as_str()) != Some(snap.month.as_str()) {
+                // This group had no files in this snapshot — add zero entry.
+                group_months.get_mut(&group).unwrap().push(GroupMonthAggregate {
+                    month: snap.month.clone(),
+                    file_count: 0,
+                    total_loc: 0,
+                    complexity_median: 0.0,
+                    complexity_p90: 0.0,
+                    complexity_mean: 0.0,
+                    any_per_kloc: 0.0,
+                    avg_imports_per_file: 0.0,
+                });
+            }
+        }
+    }
+
+    // Build GroupData with trends.
+    let mut groups: Vec<GroupData> = group_months
+        .into_iter()
+        .map(|(group, gm)| {
+            let mut trends = HashMap::new();
+            let xs: Vec<f64> = (0..gm.len()).map(|i| i as f64).collect();
+            for &metric in GROUP_TREND_METRICS {
+                let ys: Vec<f64> = gm
+                    .iter()
+                    .map(|m| extract_group_metric(m, metric))
+                    .collect();
+                if let Some(trend) = fit_trend(&xs, &ys) {
+                    trends.insert(metric.to_string(), trend);
+                }
+            }
+            let fc = group_max_file_count.get(&group).copied().unwrap_or(0);
+            GroupData {
+                group,
+                file_count: fc,
+                months: gm,
+                trends,
+            }
+        })
+        .collect();
+
+    groups.sort_by(|a, b| b.file_count.cmp(&a.file_count));
+    groups
+}
+
+// ── Simpson's paradox detection ─────────────────────────────────────
+
+fn trend_direction(trends: &HashMap<String, TrendLine>, metric: &str) -> &'static str {
+    match trends.get(metric) {
+        Some(t) => {
+            if t.ci_lower > 0.0 {
+                "increasing"
+            } else if t.ci_upper < 0.0 {
+                "decreasing"
+            } else {
+                "flat"
+            }
+        }
+        None => "flat",
+    }
+}
+
+fn detect_simpsons_paradox(
+    overall_trends: &HashMap<String, TrendLine>,
+    groups: &[GroupData],
+) -> Vec<SimpsonsParadoxWarning> {
+    let mut warnings = Vec::new();
+    for &metric in SIMPSONS_METRICS {
+        let overall = trend_direction(overall_trends, metric);
+        if overall == "flat" {
+            continue;
+        }
+
+        let mut group_dirs: HashMap<String, String> = HashMap::new();
+        let mut agreeing = 0_usize;
+        let mut disagreeing = 0_usize;
+
+        for g in groups {
+            let dir = trend_direction(&g.trends, metric);
+            group_dirs.insert(g.group.clone(), dir.to_string());
+            if dir != "flat" {
+                if dir == overall {
+                    agreeing += 1;
+                } else {
+                    disagreeing += 1;
+                }
+            }
+        }
+
+        if disagreeing > agreeing && disagreeing > 0 {
+            warnings.push(SimpsonsParadoxWarning {
+                metric: metric.to_string(),
+                overall_direction: overall.to_string(),
+                group_directions: group_dirs,
+            });
+        }
+    }
+    warnings
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────
+
+fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
+    match metric {
+        "complexity_median" => m.complexity_median,
+        "complexity_p90" => m.complexity_p90,
+        "complexity_p99" => m.complexity_p99,
+        "complexity_mean" => m.complexity_mean,
+        "any_per_kloc" => m.any_per_kloc,
+        "avg_imports_per_file" => m.avg_imports_per_file,
+        "avg_imported_by_per_file" => m.avg_imported_by_per_file,
+        "total_loc" => m.total_loc as f64,
+        "file_count" => m.file_count as f64,
+        _ => 0.0,
+    }
+}
+
+fn extract_group_metric(m: &GroupMonthAggregate, metric: &str) -> f64 {
+    match metric {
+        "complexity_median" => m.complexity_median,
+        "complexity_p90" => m.complexity_p90,
+        "complexity_mean" => m.complexity_mean,
+        "any_per_kloc" => m.any_per_kloc,
+        "avg_imports_per_file" => m.avg_imports_per_file,
+        _ => 0.0,
+    }
+}
+
+// ── Load helpers ────────────────────────────────────────────────────
+
+/// Load snapshots from a directory of per-month JSON files.
+pub fn load_snapshots(dir: &Path) -> Result<Vec<Snapshot>> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .with_context(|| format!("cannot read snapshot directory: {}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.path()
+                .extension()
+                .map(|ext| ext == "json")
+                .unwrap_or(false)
+        })
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+
+    let mut snapshots = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let path = entry.path();
+        let content = std::fs::read_to_string(&path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let snap: Snapshot = serde_json::from_str(&content)
+            .with_context(|| format!("cannot parse {}", path.display()))?;
+        snapshots.push(snap);
+    }
+    snapshots.sort_by(|a, b| a.month.cmp(&b.month));
+    Ok(snapshots)
+}
+
+/// Load churn report from a JSON file.
+pub fn load_churn(path: &Path) -> Result<ChurnReport> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let report: ChurnReport = serde_json::from_str(&content)
+        .with_context(|| format!("cannot parse {}", path.display()))?;
+    Ok(report)
+}
+
+/// Load events from a JSON file.
+pub fn load_events(path: &Path) -> Result<Vec<EventAnnotation>> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let events: Vec<EventAnnotation> = serde_json::from_str(&content)
+        .with_context(|| format!("cannot parse {}", path.display()))?;
+    Ok(events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_snapshot(month: &str, files: Vec<FileMetrics>) -> Snapshot {
+        Snapshot {
+            generated_at: String::new(),
+            project_root: String::new(),
+            file_count: files.len(),
+            files,
+            commit: format!("abc{month}"),
+            month: month.to_string(),
+            error: None,
+        }
+    }
+
+    fn make_file(name: &str, loc: usize, complexity: u32, any_count: usize) -> FileMetrics {
+        FileMetrics {
+            file: name.to_string(),
+            loc,
+            blank_lines: 0,
+            functions: if complexity > 0 { 1 } else { 0 },
+            max_cognitive_complexity: complexity,
+            avg_cognitive_complexity: complexity as f64,
+            any_count,
+            imports: vec!["./other".to_string()],
+            imported_by: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn aggregate_basic_two_months() {
+        let snaps = vec![
+            make_snapshot("2024-01", vec![
+                make_file("src/a.ts", 100, 5, 2),
+                make_file("src/b.ts", 200, 10, 0),
+            ]),
+            make_snapshot("2024-02", vec![
+                make_file("src/a.ts", 110, 6, 1),
+                make_file("src/b.ts", 210, 12, 0),
+                make_file("src/c.ts", 50, 3, 0),
+            ]),
+        ];
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        assert_eq!(result.months.len(), 2);
+
+        // First month.
+        let m0 = &result.months[0];
+        assert_eq!(m0.month, "2024-01");
+        assert_eq!(m0.file_count, 2);
+        assert_eq!(m0.total_loc, 300);
+        assert!(m0.new_files.is_none()); // no previous month
+
+        // Second month.
+        let m1 = &result.months[1];
+        assert_eq!(m1.month, "2024-02");
+        assert_eq!(m1.file_count, 3);
+        assert_eq!(m1.new_files, Some(1)); // src/c.ts is new
+        assert_eq!(m1.removed_files, Some(0));
+        assert_eq!(m1.surviving_files, Some(2));
+    }
+
+    #[test]
+    fn aggregate_with_churn() {
+        let snaps = vec![make_snapshot("2024-01", vec![
+            make_file("src/a.ts", 100, 15, 0),
+        ])];
+        let churn = ChurnReport {
+            generated_at: String::new(),
+            repo: String::new(),
+            branch: "main".to_string(),
+            intervals: vec![ChurnInterval {
+                month: "2024-01".to_string(),
+                start_commit: None,
+                end_commit: None,
+                total_commits: 5,
+                files: vec![FileChurn {
+                    file: "src/a.ts".to_string(),
+                    commits: 3,
+                    lines_added: 50,
+                    lines_removed: 10,
+                    distinct_authors: 2,
+                }],
+            }],
+        };
+        let result = aggregate_all(&snaps, Some(&churn), &[], 1).unwrap();
+        let m = &result.months[0];
+        assert_eq!(m.total_commits, Some(5));
+        assert!(m.top_hotspots.is_some());
+        let hotspots = m.top_hotspots.as_ref().unwrap();
+        assert_eq!(hotspots.len(), 1);
+        assert_eq!(hotspots[0].hotspot_score, 45); // 3 commits * 15 complexity
+    }
+
+    #[test]
+    fn aggregate_rolling_averages() {
+        let snaps: Vec<Snapshot> = (1..=5)
+            .map(|i| {
+                make_snapshot(
+                    &format!("2024-{:02}", i),
+                    vec![make_file("src/a.ts", i * 100, i as u32 * 2, 0)],
+                )
+            })
+            .collect();
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        // Rolling avg for file_count should be 1.0 for all months (always 1 file).
+        for m in &result.months {
+            assert_eq!(m.rolling_avg.get("file_count"), Some(&Some(1.0)));
+        }
+    }
+
+    #[test]
+    fn aggregate_trends_computed() {
+        let snaps: Vec<Snapshot> = (1..=10)
+            .map(|i| {
+                make_snapshot(
+                    &format!("2024-{:02}", i),
+                    vec![make_file("src/a.ts", 100 + i * 10, 5 + i as u32, 0)],
+                )
+            })
+            .collect();
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        // Should have a trend for complexity_median with positive slope.
+        let trend = result.trends.get("complexity_median").unwrap();
+        assert!(trend.slope > 0.0);
+    }
+
+    #[test]
+    fn aggregate_groups_by_depth() {
+        let snaps = vec![make_snapshot("2024-01", vec![
+            make_file("src/ui/Button.ts", 50, 3, 0),
+            make_file("src/ui/Input.ts", 40, 2, 0),
+            make_file("src/api/client.ts", 100, 8, 0),
+            make_file("lib/utils.ts", 30, 1, 0),
+        ])];
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let group_names: Vec<&str> = result.groups.iter().map(|g| g.group.as_str()).collect();
+        assert!(group_names.contains(&"src"));
+        assert!(group_names.contains(&"lib"));
+    }
+
+    #[test]
+    fn aggregate_leaderboard_newcomers_first_month() {
+        let snaps = vec![make_snapshot("2024-01", vec![
+            make_file("src/a.ts", 100, 20, 0),
+            make_file("src/b.ts", 100, 15, 0),
+        ])];
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        // First month: all top files are newcomers.
+        assert_eq!(result.months[0].leaderboard_newcomers.len(), 2);
+    }
+
+    #[test]
+    fn aggregate_leaderboard_departures() {
+        let snaps = vec![
+            make_snapshot("2024-01", vec![
+                make_file("src/a.ts", 100, 20, 0),
+                make_file("src/b.ts", 100, 15, 0),
+            ]),
+            make_snapshot("2024-02", vec![
+                make_file("src/a.ts", 100, 20, 0),
+                make_file("src/c.ts", 100, 18, 0),
+            ]),
+        ];
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        // src/b.ts was in month 1 top, not in month 2 → departure.
+        assert_eq!(result.months[1].leaderboard_departures.len(), 1);
+        assert_eq!(result.months[1].leaderboard_departures[0].file, "src/b.ts");
+        assert_eq!(result.months[1].leaderboard_departures[0].reason, "deleted");
+    }
+
+    #[test]
+    fn select_distribution_months_basic() {
+        let months: Vec<MonthAggregate> = ["2021-10", "2022-04", "2022-10", "2023-04", "2023-10", "2024-04"]
+            .iter()
+            .map(|m| {
+                let snap = make_snapshot(m, vec![]);
+                aggregate_month(&snap, None, None)
+            })
+            .collect();
+        let selected = select_distribution_months(&months);
+        assert!(selected.contains(&"2021-10".to_string()));
+        assert!(selected.contains(&"2024-04".to_string()));
+        assert!(selected.len() >= 2);
+    }
+
+    #[test]
+    fn file_group_depth() {
+        assert_eq!(file_group("src/ui/Button.ts", 1), "src");
+        assert_eq!(file_group("src/ui/Button.ts", 2), "src/ui");
+        assert_eq!(file_group("a.ts", 1), "a.ts");
+        assert_eq!(file_group("src/ui/Button.ts", 5), "src/ui/Button.ts");
+    }
+
+    #[test]
+    fn persistent_hotspots_min_months() {
+        let months: Vec<MonthAggregate> = (1..=5)
+            .map(|i| {
+                let snap = make_snapshot(&format!("2024-{:02}", i), vec![
+                    make_file("src/hot.ts", 100, 10, 0),
+                ]);
+                let churn = ChurnInterval {
+                    month: format!("2024-{:02}", i),
+                    start_commit: None,
+                    end_commit: None,
+                    total_commits: 5,
+                    files: vec![FileChurn {
+                        file: "src/hot.ts".to_string(),
+                        commits: 3,
+                        lines_added: 10,
+                        lines_removed: 5,
+                        distinct_authors: 1,
+                    }],
+                };
+                aggregate_month(&snap, Some(&churn), None)
+            })
+            .collect();
+        let persistent = compute_persistent_hotspots(&months);
+        assert_eq!(persistent.len(), 1);
+        assert_eq!(persistent[0].file, "src/hot.ts");
+        assert_eq!(persistent[0].months_in_top_20, 5);
+    }
+
+    #[test]
+    fn effect_size_first_vs_last() {
+        let snaps = vec![
+            make_snapshot("2024-01", vec![
+                make_file("a.ts", 100, 3, 0),
+                make_file("b.ts", 100, 5, 0),
+                make_file("c.ts", 100, 7, 0),
+            ]),
+            make_snapshot("2024-06", vec![
+                make_file("a.ts", 100, 13, 0),
+                make_file("b.ts", 100, 15, 0),
+                make_file("c.ts", 100, 17, 0),
+            ]),
+        ];
+        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        assert!(result.effect_sizes.first_vs_last.cohens_d > 0.0);
+        assert_eq!(result.effect_sizes.first_vs_last.n_before, 3);
+        assert_eq!(result.effect_sizes.first_vs_last.n_after, 3);
+    }
+}
