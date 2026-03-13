@@ -67,6 +67,55 @@ pub fn pearson_skewness(values: &[f64], sorted: &[f64]) -> f64 {
     3.0 * (mean(values) - median(sorted)) / sd
 }
 
+// ── Gini coefficient ────────────────────────────────────────────────
+
+/// Gini coefficient of a **pre-sorted ascending** slice of non-negative values.
+///
+/// 0.0 = perfectly equal, 1.0 = maximum inequality.
+/// Returns 0.0 for empty, single-element, or all-zero slices.
+pub fn gini_coefficient(sorted: &[f64]) -> f64 {
+    let n = sorted.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let total: f64 = sorted.iter().sum();
+    if total == 0.0 {
+        return 0.0;
+    }
+    // G = (2·Σ(i·xᵢ) − (n+1)·Σxᵢ) / (n·Σxᵢ)   where i is 1-based
+    let weighted_sum: f64 = sorted
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| (i + 1) as f64 * x)
+        .sum();
+    (2.0 * weighted_sum - (n + 1) as f64 * total) / (n as f64 * total)
+}
+
+// ── Pareto ratio ────────────────────────────────────────────────────
+
+/// Fraction of items accounting for `threshold` (e.g. 0.8) of the total value.
+///
+/// Input must be **sorted descending**. Returns 0.0 for empty or all-zero slices.
+pub fn pareto_ratio(sorted_desc: &[f64], threshold: f64) -> f64 {
+    let n = sorted_desc.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let total: f64 = sorted_desc.iter().sum();
+    if total == 0.0 {
+        return 0.0;
+    }
+    let target = threshold * total;
+    let mut cumulative = 0.0;
+    for (i, &v) in sorted_desc.iter().enumerate() {
+        cumulative += v;
+        if cumulative >= target {
+            return (i + 1) as f64 / n as f64;
+        }
+    }
+    1.0
+}
+
 // ── Histogram ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -325,6 +374,113 @@ pub fn rolling_average(values: &[Option<f64>], window: usize) -> Vec<Option<f64>
         }
     }
     result
+}
+
+// ── Changepoint detection ───────────────────────────────────────────
+
+/// A detected changepoint in a time series where the linear slope shifts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Changepoint {
+    /// Index in the time series where the break occurs (first point of the new regime).
+    pub index: usize,
+    /// OLS slope of the segment before the break.
+    pub slope_before: f64,
+    /// OLS slope of the segment after the break.
+    pub slope_after: f64,
+}
+
+/// Minimum points required in each segment for a valid split.
+const CP_MIN_SEGMENT: usize = 3;
+
+/// Residual sum of squares for an OLS fit.
+fn compute_rss(xs: &[f64], ys: &[f64]) -> f64 {
+    let n = xs.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let ols = match ols_regression(xs, ys) {
+        Some(o) => o,
+        None => return 0.0,
+    };
+    xs.iter()
+        .zip(ys.iter())
+        .map(|(&x, &y)| {
+            let pred = ols.intercept + ols.slope * x;
+            (y - pred).powi(2)
+        })
+        .sum()
+}
+
+/// BIC score for a regression model.
+///
+/// `rss` = residual sum of squares, `n` = sample size, `k` = number of free parameters.
+fn bic_score(rss: f64, n: usize, k: usize) -> f64 {
+    let rss = rss.max(1e-15); // avoid ln(0)
+    n as f64 * (rss / n as f64).ln() + k as f64 * (n as f64).ln()
+}
+
+/// Detect changepoints in a time series using binary segmentation with BIC.
+///
+/// Finds up to `max_changepoints` locations where the linear slope shifts significantly.
+/// Uses piecewise OLS regression: a split is accepted only if the two-segment model
+/// has a lower BIC than the single-segment model (the penalty prevents overfitting).
+pub fn detect_changepoints(xs: &[f64], ys: &[f64], max_changepoints: usize) -> Vec<Changepoint> {
+    assert_eq!(xs.len(), ys.len());
+    let mut result = Vec::new();
+    find_changepoints_recursive(xs, ys, 0, &mut result, max_changepoints);
+    result.sort_by_key(|c| c.index);
+    result
+}
+
+fn find_changepoints_recursive(
+    xs: &[f64],
+    ys: &[f64],
+    offset: usize,
+    result: &mut Vec<Changepoint>,
+    remaining: usize,
+) {
+    let n = xs.len();
+    if remaining == 0 || n < 2 * CP_MIN_SEGMENT {
+        return;
+    }
+
+    let total_rss = compute_rss(xs, ys);
+    // Null model: single line, k=2 (slope + intercept)
+    let bic_null = bic_score(total_rss, n, 2);
+
+    let mut best_bic = bic_null;
+    let mut best_split = None;
+
+    // Try every candidate split point
+    for k in CP_MIN_SEGMENT..=(n - CP_MIN_SEGMENT) {
+        let rss_left = compute_rss(&xs[..k], &ys[..k]);
+        let rss_right = compute_rss(&xs[k..], &ys[k..]);
+        // Split model: two lines + split position, k=5
+        let split_bic = bic_score(rss_left + rss_right, n, 5);
+        if split_bic < best_bic {
+            best_bic = split_bic;
+            best_split = Some(k);
+        }
+    }
+
+    if let Some(k) = best_split {
+        let slope_before = ols_regression(&xs[..k], &ys[..k])
+            .map(|o| round4(o.slope))
+            .unwrap_or(0.0);
+        let slope_after = ols_regression(&xs[k..], &ys[k..])
+            .map(|o| round4(o.slope))
+            .unwrap_or(0.0);
+
+        result.push(Changepoint {
+            index: offset + k,
+            slope_before,
+            slope_after,
+        });
+
+        // Recurse on both halves
+        find_changepoints_recursive(&xs[..k], &ys[..k], offset, result, remaining - 1);
+        find_changepoints_recursive(&xs[k..], &ys[k..], offset + k, result, remaining - 1);
+    }
 }
 
 // ── Tests ───────────────────────────────────────────────────────────
@@ -669,6 +825,140 @@ mod tests {
         let result = rolling_average(&vals, 2);
         assert!(result.iter().all(|v| v.is_none()));
     }
+
+    // ── Gini coefficient ──────────────────────────────────────────────
+
+    #[test]
+    fn gini_all_equal() {
+        assert_eq!(gini_coefficient(&[5.0, 5.0, 5.0, 5.0]), 0.0);
+    }
+
+    #[test]
+    fn gini_maximum_inequality() {
+        // All value in last element: G = (n-1)/n
+        let data = vec![0.0, 0.0, 0.0, 0.0, 100.0];
+        let g = gini_coefficient(&data);
+        assert!(approx_eq(g, 4.0 / 5.0, 1e-10));
+    }
+
+    #[test]
+    fn gini_known_value() {
+        // [1,2,3,4,5] → G = 4/15
+        let data = vec![1.0, 2.0, 3.0, 4.0, 5.0];
+        let g = gini_coefficient(&data);
+        assert!(approx_eq(g, 4.0 / 15.0, 1e-10));
+    }
+
+    #[test]
+    fn gini_empty() {
+        assert_eq!(gini_coefficient(&[]), 0.0);
+    }
+
+    #[test]
+    fn gini_single() {
+        assert_eq!(gini_coefficient(&[42.0]), 0.0);
+    }
+
+    #[test]
+    fn gini_all_zero() {
+        assert_eq!(gini_coefficient(&[0.0, 0.0, 0.0]), 0.0);
+    }
+
+    // ── Pareto ratio ────────────────────────────────────────────────
+
+    #[test]
+    fn pareto_concentrated() {
+        // [100, 1, 1, 1, 1] → 100 is 96% of total, so 1 file = 0.2
+        let data = vec![100.0, 1.0, 1.0, 1.0, 1.0];
+        assert!(approx_eq(pareto_ratio(&data, 0.8), 0.2, 1e-10));
+    }
+
+    #[test]
+    fn pareto_all_equal() {
+        // 10 equal values → need 8 of 10 to reach 80% → 0.8
+        let data = vec![10.0; 10];
+        assert!(approx_eq(pareto_ratio(&data, 0.8), 0.8, 1e-10));
+    }
+
+    #[test]
+    fn pareto_empty() {
+        assert_eq!(pareto_ratio(&[], 0.8), 0.0);
+    }
+
+    #[test]
+    fn pareto_single() {
+        assert!(approx_eq(pareto_ratio(&[42.0], 0.8), 1.0, 1e-10));
+    }
+
+    #[test]
+    fn pareto_all_zero() {
+        assert_eq!(pareto_ratio(&[0.0, 0.0, 0.0], 0.8), 0.0);
+    }
+
+    // ── Changepoint detection ────────────────────────────────────────
+
+    #[test]
+    fn changepoint_perfect_line_has_none() {
+        // y = 2x + 1 — no kink
+        let xs: Vec<f64> = (0..20).map(|i| i as f64).collect();
+        let ys: Vec<f64> = xs.iter().map(|&x| 2.0 * x + 1.0).collect();
+        let cps = detect_changepoints(&xs, &ys, 3);
+        assert!(cps.is_empty());
+    }
+
+    #[test]
+    fn changepoint_v_shape() {
+        // Decreasing then increasing — clear kink at the middle
+        let n = 20;
+        let xs: Vec<f64> = (0..n).map(|i| i as f64).collect();
+        let ys: Vec<f64> = xs
+            .iter()
+            .map(|&x| if x < 10.0 { 100.0 - 5.0 * x } else { -50.0 + 10.0 * x })
+            .collect();
+        let cps = detect_changepoints(&xs, &ys, 3);
+        assert!(!cps.is_empty(), "should detect at least one changepoint");
+        // The changepoint should be near the middle (index 10, give or take 1)
+        let cp = &cps[0];
+        assert!(
+            (8..=12).contains(&cp.index),
+            "expected changepoint near 10, got {}",
+            cp.index
+        );
+        // Slope before should be negative, slope after positive
+        assert!(cp.slope_before < 0.0, "slope_before should be negative");
+        assert!(cp.slope_after > 0.0, "slope_after should be positive");
+    }
+
+    #[test]
+    fn changepoint_flat_data() {
+        let xs: Vec<f64> = (0..15).map(|i| i as f64).collect();
+        let ys = vec![5.0; 15];
+        let cps = detect_changepoints(&xs, &ys, 3);
+        assert!(cps.is_empty());
+    }
+
+    #[test]
+    fn changepoint_too_few_points() {
+        let xs = vec![0.0, 1.0, 2.0, 3.0, 4.0];
+        let ys = vec![0.0, 1.0, 10.0, 11.0, 12.0];
+        // Only 5 points — less than 2*MIN_SEGMENT(3) = 6
+        let cps = detect_changepoints(&xs, &ys, 3);
+        assert!(cps.is_empty());
+    }
+
+    #[test]
+    fn changepoint_step_function() {
+        // Flat at 0, then flat at 100 — sharp step
+        let xs: Vec<f64> = (0..20).map(|i| i as f64).collect();
+        let ys: Vec<f64> = xs
+            .iter()
+            .map(|&x| if x < 10.0 { 0.0 } else { 100.0 })
+            .collect();
+        let cps = detect_changepoints(&xs, &ys, 3);
+        assert!(!cps.is_empty(), "should detect the step");
+    }
+
+    // ── Rolling average ─────────────────────────────────────────────
 
     #[test]
     fn rolling_average_window_1() {

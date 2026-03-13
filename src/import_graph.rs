@@ -221,6 +221,96 @@ fn normalise_path(path: &Path) -> String {
     joined.to_string_lossy().into_owned()
 }
 
+/// Compute the maximum and mean transitive import chain depth across all files.
+///
+/// `depth(f) = 0` if f has no resolved imports, otherwise `1 + max(depth(imports))`.
+/// Cycles are broken by returning 0 when a node is revisited during DFS.
+/// Returns `(max_depth, mean_depth)`.
+pub fn compute_import_depths(files: &[FileMetrics]) -> (usize, f64) {
+    if files.is_empty() {
+        return (0, 0.0);
+    }
+
+    let file_to_idx: HashMap<&str, usize> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.file.as_str(), i))
+        .collect();
+
+    // Build adjacency: file → its resolved imports (edges to targets that exist in file set).
+    let n = files.len();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, file) in files.iter().enumerate() {
+        for specifier in &file.imports {
+            if !is_relative_specifier(specifier) {
+                continue;
+            }
+            let importer_dir = Path::new(&file.file)
+                .parent()
+                .unwrap_or(Path::new(""));
+            // Build known_files set to resolve
+            // We just check if the target is in our file_to_idx map via resolve_relative.
+            let known: HashSet<String> = file_to_idx.keys().map(|&s| s.to_string()).collect();
+            if let Some(resolved) = resolve_relative(importer_dir, specifier, &known) {
+                if let Some(&target_idx) = file_to_idx.get(resolved.as_str()) {
+                    adj[i].push(target_idx);
+                }
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum State {
+        Unvisited,
+        Visiting,
+        Done,
+    }
+
+    let mut depths: Vec<usize> = vec![0; n];
+    let mut states: Vec<State> = vec![State::Unvisited; n];
+
+    fn dfs(
+        node: usize,
+        adj: &[Vec<usize>],
+        depths: &mut [usize],
+        states: &mut [State],
+    ) -> usize {
+        if states[node] == State::Done {
+            return depths[node];
+        }
+        if states[node] == State::Visiting {
+            // Cycle detected — break it.
+            return 0;
+        }
+        states[node] = State::Visiting;
+        let mut max_child = 0;
+        let neighbors: Vec<usize> = adj[node].clone();
+        for &target in &neighbors {
+            let child_depth = dfs(target, adj, depths, states);
+            max_child = max_child.max(child_depth);
+        }
+        let depth = if adj[node].is_empty() { 0 } else { 1 + max_child };
+        depths[node] = depth;
+        states[node] = State::Done;
+        depth
+    }
+
+    for i in 0..n {
+        if states[i] == State::Unvisited {
+            dfs(i, &adj, &mut depths, &mut states);
+        }
+    }
+
+    let max_depth = depths.iter().copied().max().unwrap_or(0);
+    let mean_depth = if n > 0 {
+        depths.iter().sum::<usize>() as f64 / n as f64
+    } else {
+        0.0
+    };
+
+    (max_depth, mean_depth)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +468,71 @@ mod tests {
 
         assert_eq!(cycles.len(), 1);
         assert_eq!(cycles[0].files, vec!["src/a.ts", "src/b.ts", "src/c.ts"]);
+    }
+
+    // ── Import depth tests ───────────────────────────────────────────
+
+    #[test]
+    fn depth_no_imports() {
+        let files = vec![
+            make_file("src/a.ts", vec![]),
+            make_file("src/b.ts", vec![]),
+        ];
+        let (max_d, avg_d) = compute_import_depths(&files);
+        assert_eq!(max_d, 0);
+        assert!((avg_d - 0.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn depth_linear_chain() {
+        // A → B → C: depths are A=2, B=1, C=0 → max=2, mean=1.0
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b"]),
+            make_file("src/b.ts", vec!["./c"]),
+            make_file("src/c.ts", vec![]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let (max_d, avg_d) = compute_import_depths(&files);
+        assert_eq!(max_d, 2);
+        assert!((avg_d - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn depth_with_cycle() {
+        // A ↔ B: cycle should be handled gracefully without infinite recursion
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b"]),
+            make_file("src/b.ts", vec!["./a"]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let (max_d, _avg_d) = compute_import_depths(&files);
+        // Should not panic; exact values depend on traversal order
+        assert!(max_d <= 2);
+    }
+
+    #[test]
+    fn depth_diamond() {
+        // A→{B,C}, B→D, C→D: A=2, B=1, C=1, D=0 → max=2, mean=1.0
+        let mut files = vec![
+            make_file("src/a.ts", vec!["./b", "./c"]),
+            make_file("src/b.ts", vec!["./d"]),
+            make_file("src/c.ts", vec!["./d"]),
+            make_file("src/d.ts", vec![]),
+        ];
+        let known: HashSet<String> = files.iter().map(|f| f.file.clone()).collect();
+        resolve_import_graph(&mut files, &known);
+        let (max_d, avg_d) = compute_import_depths(&files);
+        assert_eq!(max_d, 2);
+        assert!((avg_d - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn depth_empty() {
+        let (max_d, avg_d) = compute_import_depths(&[]);
+        assert_eq!(max_d, 0);
+        assert!((avg_d - 0.0).abs() < 1e-10);
     }
 
     #[test]

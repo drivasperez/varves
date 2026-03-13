@@ -167,6 +167,19 @@ pub struct EventAnnotation {
 use std::collections::HashMap;
 use crate::stats::{ConfidenceInterval, HistogramBin, TrendLine};
 
+/// A detected trend discontinuity in a metric time series.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetricChangepoint {
+    /// Month string (YYYY-MM) where the break occurs.
+    pub month: String,
+    /// Index in the months array.
+    pub index: usize,
+    /// OLS slope of the segment before the break.
+    pub slope_before: f64,
+    /// OLS slope of the segment after the break.
+    pub slope_after: f64,
+}
+
 /// Top-level aggregated output.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AggregatedOutput {
@@ -181,6 +194,8 @@ pub struct AggregatedOutput {
     pub effect_sizes: EffectSizes,
     pub groups: Vec<GroupData>,
     pub simpsons_paradox_warnings: Vec<SimpsonsParadoxWarning>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub changepoints: HashMap<String, Vec<MetricChangepoint>>,
 }
 
 /// Per-month aggregated data.
@@ -260,6 +275,21 @@ pub struct MonthAggregate {
     pub cycle_count: usize,
     pub files_in_cycles: usize,
     pub top_cycles: Vec<CycleGroup>,
+
+    // ── Test metrics (all Option for backwards compatibility) ────────
+    // ── Derived statistical metrics ────────────────────────────────────
+    pub complexity_gini: f64,
+    pub loc_gini: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub churn_concentration: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub single_author_files: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub single_author_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_complexity_ratio: Option<f64>,
+    pub max_import_depth: usize,
+    pub avg_import_depth: f64,
 
     // ── Test metrics (all Option for backwards compatibility) ────────
     #[serde(default, skip_serializing_if = "Option::is_none")]

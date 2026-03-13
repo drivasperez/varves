@@ -4,9 +4,11 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use indicatif::{ProgressBar, ProgressStyle};
 
+use crate::import_graph::compute_import_depths;
 use crate::stats::{
-    self, bootstrap_ci, build_histogram, cohens_d, fit_trend, mean, median, percentile,
-    rolling_average, round2, round4, TrendLine,
+    self, bootstrap_ci, build_histogram, cohens_d, detect_changepoints, fit_trend,
+    gini_coefficient, mean, median, pareto_ratio, percentile, rolling_average, round2, round4,
+    TrendLine,
 };
 use crate::types::*;
 
@@ -41,6 +43,13 @@ const TREND_METRICS: &[&str] = &[
     "exports_per_file",
     "cycle_count",
     "files_in_cycles",
+    "complexity_gini",
+    "loc_gini",
+    "churn_concentration",
+    "single_author_ratio",
+    "test_complexity_ratio",
+    "max_import_depth",
+    "avg_import_depth",
 ];
 
 const CI_METRICS: &[&str] = &[
@@ -132,6 +141,9 @@ pub fn aggregate_all(
     // 8. Global trends.
     let trends = compute_trends(&months);
 
+    // 8b. Changepoint detection.
+    let changepoints = compute_changepoints(&months);
+
     // Filter events to the report's date range.
     let filtered_events: Vec<EventAnnotation> = if let (Some(first), Some(last)) =
         (months.first(), months.last())
@@ -172,6 +184,7 @@ pub fn aggregate_all(
         effect_sizes,
         groups,
         simpsons_paradox_warnings,
+        changepoints,
     })
 }
 
@@ -477,6 +490,44 @@ fn aggregate_month(
             (None, None, None, None, None, None, None, None)
         };
 
+    // ── Derived statistical metrics ──────────────────────────────
+    let complexity_gini = round4(gini_coefficient(&complexities));
+    let loc_gini = round4(gini_coefficient(&locs));
+
+    let churn_concentration = churn_interval.map(|ci| {
+        let mut commit_counts: Vec<f64> = ci
+            .files
+            .iter()
+            .map(|f| f.commits as f64)
+            .collect();
+        commit_counts.sort_by(|a, b| b.partial_cmp(a).unwrap()); // descending
+        round4(pareto_ratio(&commit_counts, 0.8))
+    });
+
+    let (single_author_files, single_author_ratio) = if let Some(ci) = churn_interval {
+        if ci.files.is_empty() {
+            (Some(0), Some(0.0))
+        } else {
+            let count = ci.files.iter().filter(|f| f.distinct_authors == 1).count();
+            let ratio = round4(count as f64 / ci.files.len() as f64);
+            (Some(count), Some(ratio))
+        }
+    } else {
+        (None, None)
+    };
+
+    let test_complexity_ratio = test_loc.and_then(|tl| {
+        let total_complexity: f64 = complexities.iter().sum();
+        if total_complexity > 0.0 {
+            Some(round2(tl as f64 / total_complexity))
+        } else {
+            None
+        }
+    });
+
+    let (max_import_depth, avg_import_depth) = compute_import_depths(files);
+    let avg_import_depth = round2(avg_import_depth);
+
     MonthAggregate {
         month: snap.month.clone(),
         commit: snap.commit.clone(),
@@ -532,6 +583,14 @@ fn aggregate_month(
         leaderboard_departures: Vec::new(),
         rolling_avg: HashMap::new(),
         ci: HashMap::new(),
+        complexity_gini,
+        loc_gini,
+        churn_concentration,
+        single_author_files,
+        single_author_ratio,
+        test_complexity_ratio,
+        max_import_depth,
+        avg_import_depth,
         test_file_count,
         test_loc,
         test_count,
@@ -1012,6 +1071,58 @@ fn compute_trends(months: &[MonthAggregate]) -> HashMap<String, TrendLine> {
     trends
 }
 
+/// Maximum changepoints to detect per metric.
+const MAX_CHANGEPOINTS: usize = 3;
+
+/// Metrics to run changepoint detection on.
+///
+/// We focus on the most interpretable metrics — complexity, size, coupling, and churn.
+const CHANGEPOINT_METRICS: &[&str] = &[
+    "complexity_median",
+    "complexity_p90",
+    "complexity_mean",
+    "any_per_kloc",
+    "avg_imports_per_file",
+    "total_loc",
+    "file_count",
+    "loc_median",
+    "loc_p90",
+    "fn_loc_median",
+    "fn_loc_p90",
+    "unsafe_type_ops_per_kloc",
+    "complexity_gini",
+    "loc_gini",
+    "avg_import_depth",
+    "max_import_depth",
+];
+
+fn compute_changepoints(months: &[MonthAggregate]) -> HashMap<String, Vec<MetricChangepoint>> {
+    let xs: Vec<f64> = (0..months.len()).map(|i| i as f64).collect();
+    let mut result = HashMap::new();
+
+    for &metric in CHANGEPOINT_METRICS {
+        let ys: Vec<f64> = months.iter().map(|m| extract_metric(m, metric)).collect();
+        let cps = detect_changepoints(&xs, &ys, MAX_CHANGEPOINTS);
+        if !cps.is_empty() {
+            let metric_cps: Vec<MetricChangepoint> = cps
+                .into_iter()
+                .filter_map(|cp| {
+                    months.get(cp.index).map(|m| MetricChangepoint {
+                        month: m.month.clone(),
+                        index: cp.index,
+                        slope_before: cp.slope_before,
+                        slope_after: cp.slope_after,
+                    })
+                })
+                .collect();
+            if !metric_cps.is_empty() {
+                result.insert(metric.to_string(), metric_cps);
+            }
+        }
+    }
+    result
+}
+
 fn compute_segment_trends(
     months: &[MonthAggregate],
     events: &[EventAnnotation],
@@ -1402,6 +1513,13 @@ fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
         "exports_per_file" => m.exports_per_file,
         "cycle_count" => m.cycle_count as f64,
         "files_in_cycles" => m.files_in_cycles as f64,
+        "complexity_gini" => m.complexity_gini,
+        "loc_gini" => m.loc_gini,
+        "churn_concentration" => m.churn_concentration.unwrap_or(0.0),
+        "single_author_ratio" => m.single_author_ratio.unwrap_or(0.0),
+        "test_complexity_ratio" => m.test_complexity_ratio.unwrap_or(0.0),
+        "max_import_depth" => m.max_import_depth as f64,
+        "avg_import_depth" => m.avg_import_depth,
         _ => 0.0,
     }
 }

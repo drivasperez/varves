@@ -1261,6 +1261,49 @@ function olsFit(xs, ys) {
   return { slope, intercept };
 }
 
+// =========================================================================
+// Changepoint marks
+// =========================================================================
+
+function changepointMarks(months, metricKey, changepoints) {
+  if (!changepoints) return [];
+  const cps = changepoints[metricKey];
+  if (!cps || cps.length === 0) return [];
+
+  const marks = [];
+  for (const cp of cps) {
+    const m = months.find(d => d.month === cp.month);
+    if (!m) continue;
+    const date = m.date;
+
+    // Vertical rule at changepoint
+    marks.push(
+      Plot.ruleX([date], {
+        stroke: "var(--accent-5)",
+        strokeDasharray: "3,3",
+        strokeOpacity: 0.6,
+        strokeWidth: 1.5,
+      })
+    );
+
+    // Slope annotation
+    const before = cp.slope_before >= 0 ? `+${cp.slope_before.toFixed(2)}` : cp.slope_before.toFixed(2);
+    const after = cp.slope_after >= 0 ? `+${cp.slope_after.toFixed(2)}` : cp.slope_after.toFixed(2);
+    marks.push(
+      Plot.text([{ date }], {
+        x: "date",
+        text: [`${before} \u2192 ${after}/mo`],
+        dy: 16,
+        fill: "var(--accent-5)",
+        fontSize: 9,
+        textAnchor: "middle",
+        frameAnchor: "bottom",
+      })
+    );
+  }
+  return marks;
+}
+
 /** Generate OLS trend line marks between two dates */
 function trendLineMarks(months, metric, color) {
   if (months.length < 3) return [];
@@ -1531,6 +1574,7 @@ function timeSeriesChart(data, opts) {
   let showRolling = false;
   let showTrend = false;
   let showCI = false;
+  let showChangepoints = false;
 
   const months = data.months.map((d) => ({
     ...d,
@@ -1544,6 +1588,7 @@ function timeSeriesChart(data, opts) {
   const hasCIData = months.some((d) => d.ci && opts.metricKeys.some((mk) => d.ci[mk.ciKey || mk.key]));
   const hasRollingData = months.some((d) => d.rolling_avg && opts.metricKeys.some((mk) => d.rolling_avg[mk.key] != null));
   const hasTrendData = data.trends && opts.metricKeys.some((mk) => data.trends[mk.key]);
+  const hasChangepointData = data.changepoints && opts.metricKeys.some((mk) => data.changepoints[mk.key] && data.changepoints[mk.key].length > 0);
 
   function makeToggle(label, initial, onChange) {
     const btn = document.createElement("button");
@@ -1564,6 +1609,9 @@ function timeSeriesChart(data, opts) {
   }
   if (hasCIData) {
     controls.appendChild(makeToggle("95% CI bands", showCI, (v) => { showCI = v; rerender(); }));
+  }
+  if (hasChangepointData) {
+    controls.appendChild(makeToggle("Changepoints", showChangepoints, (v) => { showChangepoints = v; rerender(); }));
   }
 
   if (controls.children.length > 0) wrapper.appendChild(controls);
@@ -1637,6 +1685,13 @@ function timeSeriesChart(data, opts) {
     // Events
     marks.push(...eventMarks(data.events));
 
+    // Changepoints
+    if (showChangepoints && data.changepoints) {
+      for (const mk of opts.metricKeys) {
+        marks.push(...changepointMarks(months, mk.key, data.changepoints));
+      }
+    }
+
     // Tooltip
     if (opts.tipFn) {
       marks.push(Plot.tip(months, Plot.pointerX({
@@ -1666,6 +1721,7 @@ function timeSeriesChart(data, opts) {
       if (showRolling) legend.innerHTML += '<span style="opacity:0.6">Thick line: 3-mo rolling avg</span>';
       if (showTrend) legend.innerHTML += '<span style="opacity:0.6">Dashed: OLS trend</span>';
       if (showCI) legend.innerHTML += '<span style="opacity:0.6">Shaded band: 95% CI</span>';
+      if (showChangepoints) legend.innerHTML += '<span style="opacity:0.6"><span style="color:var(--accent-5)">&#9474;</span> Trend discontinuity</span>';
       chartDiv.appendChild(legend);
     }
 
@@ -3337,6 +3393,25 @@ async function render() {
           legendHTML: `<span><span style="color:var(--accent-4)">&#9644;</span> Mock density</span>`,
         })
       ));
+
+      // Test-to-complexity ratio
+      if (last.test_complexity_ratio != null) {
+        chartArea.appendChild(section(
+          "Test-to-complexity ratio",
+          "Test LOC divided by total cognitive complexity. Higher means more test investment per unit of complexity. A falling ratio suggests complex code is outpacing test effort.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "test_complexity_ratio", color: "var(--accent-1)", label: "Test/complexity ratio" },
+            ],
+            yLabel: "Ratio",
+            height: 280,
+            primaryMetric: "test_complexity_ratio",
+            primaryColor: "var(--accent-1)",
+            tipFn: (d) => `${d.month}\nTest LOC / complexity: ${fmt.dec(d.test_complexity_ratio ?? 0)}`,
+            legendHTML: `<span><span style="color:var(--accent-1)">&#9644;</span> Test LOC / total complexity</span>`,
+          })
+        ));
+      }
     }
 
     // ── Chapter 7: How healthy is the code? ────────────────────────
@@ -3728,6 +3803,87 @@ async function render() {
             }
             return wrapper;
           })()
+        ));
+      }
+
+      // Complexity & LOC inequality (Gini coefficients)
+      if (last.complexity_gini != null) {
+        chartArea.appendChild(section(
+          "Complexity & LOC inequality",
+          "Gini coefficient (0 = perfectly equal, 1 = all in one file). Rising Gini means complexity or size is concentrating in fewer files.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "complexity_gini", color: "var(--accent-1)", label: "Complexity Gini" },
+              { key: "loc_gini", color: "var(--accent-2)", label: "LOC Gini", dasharray: "6,3" },
+            ],
+            yLabel: "Gini coefficient",
+            yOpts: { domain: [0, 1] },
+            height: 280,
+            primaryMetric: "complexity_gini",
+            primaryColor: "var(--accent-1)",
+            tipFn: (d) => `${d.month}\nComplexity Gini: ${fmt.dec(d.complexity_gini)}\nLOC Gini: ${fmt.dec(d.loc_gini)}`,
+            legendHTML: `<span><span style="color:var(--accent-1)">&#9644;</span> Complexity Gini</span><span><span style="color:var(--accent-2)">&#8212;</span> LOC Gini</span>`,
+          })
+        ));
+      }
+
+      // Churn concentration (Pareto ratio)
+      if (last.churn_concentration != null) {
+        chartArea.appendChild(section(
+          "Churn concentration",
+          "Fraction of files accounting for 80% of commits. Low values mean churn is concentrated in few files (bottleneck risk). Values near 0.8 mean churn is evenly distributed.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "churn_concentration", color: "var(--accent-3)", label: "Pareto ratio" },
+            ],
+            yLabel: "Fraction of files",
+            yOpts: { domain: [0, 1] },
+            height: 280,
+            primaryMetric: "churn_concentration",
+            primaryColor: "var(--accent-3)",
+            tipFn: (d) => `${d.month}\n${((d.churn_concentration ?? 0) * 100).toFixed(0)}% of files produce 80% of commits`,
+            legendHTML: `<span><span style="color:var(--accent-3)">&#9644;</span> Pareto ratio (80% of commits)</span>`,
+          })
+        ));
+      }
+
+      // Knowledge concentration (single-author ratio)
+      if (last.single_author_ratio != null) {
+        chartArea.appendChild(section(
+          "Knowledge concentration",
+          "Fraction of changed files touched by only one author this month. High values signal bus-factor risk\u2014knowledge locked in individual contributors.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "single_author_ratio", color: "var(--accent-5)", label: "Single-author ratio" },
+            ],
+            yLabel: "Fraction",
+            yOpts: { domain: [0, 1], tickFormat: ".0%" },
+            height: 280,
+            primaryMetric: "single_author_ratio",
+            primaryColor: "var(--accent-5)",
+            tipFn: (d) => `${d.month}\n${((d.single_author_ratio ?? 0) * 100).toFixed(0)}% single-author files (${fmt.num(d.single_author_files ?? 0)} files)`,
+            legendHTML: `<span><span style="color:var(--accent-5)">&#9644;</span> Single-author file ratio</span>`,
+          })
+        ));
+      }
+
+      // Import chain depth
+      if (last.max_import_depth != null && last.max_import_depth > 0) {
+        chartArea.appendChild(section(
+          "Import chain depth",
+          "Maximum and average transitive import chain length. Deep chains amplify change ripple risk\u2014a change in a leaf file can cascade through many layers.",
+          timeSeriesChart(data, {
+            metricKeys: [
+              { key: "max_import_depth", color: "var(--accent-4)", label: "Max depth" },
+              { key: "avg_import_depth", color: "var(--accent-2)", label: "Avg depth", dasharray: "6,3" },
+            ],
+            yLabel: "Depth (edges)",
+            height: 280,
+            primaryMetric: "max_import_depth",
+            primaryColor: "var(--accent-4)",
+            tipFn: (d) => `${d.month}\nMax depth: ${d.max_import_depth}\nAvg depth: ${fmt.dec(d.avg_import_depth)}`,
+            legendHTML: `<span><span style="color:var(--accent-4)">&#9644;</span> Max depth</span><span><span style="color:var(--accent-2)">&#8212;</span> Avg depth</span>`,
+          })
         ));
       }
 
