@@ -8,6 +8,7 @@ use crate::aggregate;
 use crate::churn;
 use crate::embed;
 use crate::git_utils::YearMonth;
+use crate::rework;
 use crate::snapshot;
 
 /// Configuration for the report pipeline.
@@ -82,8 +83,13 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
     );
     let churn_pb = mp.add(
         ProgressBar::new(0)
-            .with_style(bar_style)
+            .with_style(bar_style.clone())
             .with_message("churn starting…"),
+    );
+    let rework_pb = mp.add(
+        ProgressBar::new(0)
+            .with_style(bar_style)
+            .with_message("rework starting…"),
     );
 
     let churn_repo = repo_path.clone();
@@ -103,6 +109,27 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
             &churn_excludes,
             Some(churn_pb),
             Some(&churn_cache_dir),
+        );
+        (result, start.elapsed())
+    });
+
+    let rework_repo = repo_path.clone();
+    let rework_branch = branch.to_string();
+    let rework_since = since_ym.to_string();
+    let rework_until = until_ym.to_string();
+    let rework_excludes = excludes.to_vec();
+    let rework_cache_dir = config.cache_dir.to_path_buf();
+
+    let rework_handle = std::thread::spawn(move || {
+        let start = Instant::now();
+        let result = rework::run_with_progress(
+            &rework_repo,
+            &rework_branch,
+            &rework_since,
+            &rework_until,
+            &rework_excludes,
+            Some(rework_pb),
+            Some(&rework_cache_dir),
         );
         (result, start.elapsed())
     });
@@ -136,6 +163,16 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
         churn_elapsed.as_secs_f64()
     );
 
+    let (rework_result, rework_elapsed) = rework_handle
+        .join()
+        .map_err(|_| anyhow::anyhow!("rework thread panicked"))?;
+    let rework_report = rework_result?;
+    eprintln!(
+        "Rework: {} intervals in {:.1}s",
+        rework_report.intervals.len(),
+        rework_elapsed.as_secs_f64()
+    );
+
     // 3. Events.
     let events = config.events_path
         .map(aggregate::load_events)
@@ -144,7 +181,7 @@ pub fn run_report(config: &ReportConfig<'_>) -> Result<()> {
 
     // 4. Aggregate.
     let agg_start = Instant::now();
-    let report = aggregate::aggregate_all(&snapshots, Some(&churn_report), &events, config.group_by)?;
+    let report = aggregate::aggregate_all(&snapshots, Some(&churn_report), Some(&rework_report), &events, config.group_by)?;
     eprintln!(
         "Aggregate: {:.1}s",
         agg_start.elapsed().as_secs_f64()

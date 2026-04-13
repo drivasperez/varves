@@ -2889,6 +2889,53 @@
     }
 
     // =========================================================================
+    // Chart: Rework ratio over time
+    // =========================================================================
+
+    function chartRework(data) {
+      const months = data.months
+        .filter((d) => d.rework_ratio_4w != null)
+        .map((d) => ({...d, date: parseMonth(d.month)}));
+
+      if (months.length === 0) return document.createTextNode("No rework data available.");
+
+      const w = chartWidth();
+      const hasEvents = data.events && data.events.length > 0;
+      const plot = Plot.plot({
+        ...darkTheme(),
+        ...(hasEvents ? {marginTop: 160} : {}),
+        width: w,
+        height: 340,
+        x: {type: "time", label: null},
+        y: {label: "Rework ratio", grid: true, percent: true},
+        marks: [
+          Plot.areaY(months, {x: "date", y: "rework_ratio_8w", fill: "var(--accent-1)", fillOpacity: 0.08, curve: "monotone-x"}),
+          Plot.lineY(months, {x: "date", y: "rework_ratio_8w", stroke: "var(--accent-1)", strokeWidth: 1.5, curve: "monotone-x"}),
+          Plot.lineY(months, {x: "date", y: "rework_ratio_4w", stroke: "var(--accent-6)", strokeWidth: 2, curve: "monotone-x"}),
+          Plot.lineY(months, {x: "date", y: "rework_ratio_2w", stroke: "var(--accent-5)", strokeWidth: 2, curve: "monotone-x"}),
+          ...eventMarks(data.events),
+          Plot.tip(months, Plot.pointerX({
+            x: "date", title: (d) =>
+              `${d.month}\n2-week: ${fmt.pct(d.rework_ratio_2w)} (${fmt.num(d.rework_lines_2w)} lines)\n4-week: ${fmt.pct(d.rework_ratio_4w)} (${fmt.num(d.rework_lines_4w)} lines)\n8-week: ${fmt.pct(d.rework_ratio_8w)} (${fmt.num(d.rework_lines_8w)} lines)`,
+          })),
+        ],
+      });
+
+      const legend = document.createElement("div");
+      legend.style.cssText = "display:flex;gap:1.5rem;margin-top:0.5rem;font-size:0.75rem;color:var(--fg-muted)";
+      legend.innerHTML = `
+    <span><span style="color:var(--accent-5)">&#9644;</span> 2-week</span>
+    <span><span style="color:var(--accent-6)">&#9644;</span> 4-week</span>
+    <span><span style="color:var(--accent-1)">&#9644;</span> 8-week</span>
+  `;
+
+      const wrapper = document.createElement("div");
+      wrapper.appendChild(plot);
+      wrapper.appendChild(legend);
+      return wrapper;
+    }
+
+    // =========================================================================
     // Chart 8: Hotspot score trend
     // =========================================================================
 
@@ -3984,6 +4031,13 @@
           "Change volume",
           "Lines added (green) and removed (red) per month. The dashed yellow line tracks commit count on a separate scale.",
           chartChangeVolume(data)
+        ));
+
+        chartArea.appendChild(section(
+          "Rework ratio",
+          "Fraction of changed lines that were changed again within 2, 4, or 8 weeks. High rework suggests code instability, unclear requirements, or insufficient review.",
+          chartRework(data),
+          "<strong>Rework</strong> = a line added or changed, then changed again within the time window. Tracked via content-based matching across commits. Trivial structural tokens (braces, semicolons) are excluded."
         ));
 
         // ── Chapter 5: Which files keep causing trouble? ─────────────────

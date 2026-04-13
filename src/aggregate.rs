@@ -50,6 +50,9 @@ const TREND_METRICS: &[&str] = &[
     "test_complexity_ratio",
     "max_import_depth",
     "avg_import_depth",
+    "rework_ratio_2w",
+    "rework_ratio_4w",
+    "rework_ratio_8w",
 ];
 
 const CI_METRICS: &[&str] = &[
@@ -91,6 +94,7 @@ const BOOTSTRAP_RESAMPLES: usize = 1000;
 pub fn aggregate_all(
     snapshots: &[Snapshot],
     churn: Option<&ChurnReport>,
+    rework: Option<&ReworkReport>,
     events: &[EventAnnotation],
     group_depth: usize,
 ) -> Result<AggregatedOutput> {
@@ -98,6 +102,16 @@ pub fn aggregate_all(
     let churn_map: HashMap<&str, &ChurnInterval> = churn
         .map(|c| {
             c.intervals
+                .iter()
+                .map(|i| (i.month.as_str(), i))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // Build rework lookup: month -> ReworkInterval.
+    let rework_map: HashMap<&str, &ReworkInterval> = rework
+        .map(|r| {
+            r.intervals
                 .iter()
                 .map(|i| (i.month.as_str(), i))
                 .collect()
@@ -113,7 +127,8 @@ pub fn aggregate_all(
             continue;
         }
         let churn_interval = churn_map.get(snap.month.as_str()).copied();
-        let month_agg = aggregate_month(snap, churn_interval, prev_paths.as_ref());
+        let rework_interval = rework_map.get(snap.month.as_str()).copied();
+        let month_agg = aggregate_month(snap, churn_interval, rework_interval, prev_paths.as_ref());
         prev_paths = Some(snap.files.iter().map(|f| f.file.clone()).collect());
         months.push(month_agg);
     }
@@ -211,6 +226,7 @@ pub fn aggregate_all(
 fn aggregate_month(
     snap: &Snapshot,
     churn_interval: Option<&ChurnInterval>,
+    rework_interval: Option<&ReworkInterval>,
     prev_paths: Option<&HashSet<String>>,
 ) -> MonthAggregate {
     let files = &snap.files;
@@ -546,6 +562,25 @@ fn aggregate_month(
     let (max_import_depth, avg_import_depth) = compute_import_depths(files);
     let avg_import_depth = round2(avg_import_depth);
 
+    // Rework metrics.
+    let (rework_lines_2w, rework_lines_4w, rework_lines_8w,
+         rework_ratio_2w, rework_ratio_4w, rework_ratio_8w) =
+        if let Some(ri) = rework_interval {
+            let total_2w: usize = ri.files.iter().map(|f| f.rework_lines_2w).sum();
+            let total_4w: usize = ri.files.iter().map(|f| f.rework_lines_4w).sum();
+            let total_8w: usize = ri.files.iter().map(|f| f.rework_lines_8w).sum();
+            let total_changed: usize = ri.files.iter().map(|f| f.total_lines_changed).sum();
+            let ratio = |n: usize| -> f64 {
+                if total_changed > 0 { round4(n as f64 / total_changed as f64) } else { 0.0 }
+            };
+            (
+                Some(total_2w), Some(total_4w), Some(total_8w),
+                Some(ratio(total_2w)), Some(ratio(total_4w)), Some(ratio(total_8w)),
+            )
+        } else {
+            (None, None, None, None, None, None)
+        };
+
     MonthAggregate {
         month: snap.month.clone(),
         commit: snap.commit.clone(),
@@ -617,6 +652,12 @@ fn aggregate_month(
         assertion_density,
         avg_test_size,
         mock_density,
+        rework_lines_2w,
+        rework_lines_4w,
+        rework_lines_8w,
+        rework_ratio_2w,
+        rework_ratio_4w,
+        rework_ratio_8w,
     }
 }
 
@@ -1551,6 +1592,9 @@ fn extract_metric(m: &MonthAggregate, metric: &str) -> f64 {
         "test_complexity_ratio" => m.test_complexity_ratio.unwrap_or(0.0),
         "max_import_depth" => m.max_import_depth as f64,
         "avg_import_depth" => m.avg_import_depth,
+        "rework_ratio_2w" => m.rework_ratio_2w.unwrap_or(0.0),
+        "rework_ratio_4w" => m.rework_ratio_4w.unwrap_or(0.0),
+        "rework_ratio_8w" => m.rework_ratio_8w.unwrap_or(0.0),
         _ => 0.0,
     }
 }
@@ -1666,7 +1710,7 @@ mod tests {
                 make_file("src/c.ts", 50, 3, 0),
             ]),
         ];
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         assert_eq!(result.months.len(), 2);
 
         // First month.
@@ -1708,7 +1752,7 @@ mod tests {
                 }],
             }],
         };
-        let result = aggregate_all(&snaps, Some(&churn), &[], 1).unwrap();
+        let result = aggregate_all(&snaps, Some(&churn), None, &[], 1).unwrap();
         let m = &result.months[0];
         assert_eq!(m.total_commits, Some(5));
         assert!(m.top_hotspots.is_some());
@@ -1727,7 +1771,7 @@ mod tests {
                 )
             })
             .collect();
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         // Rolling avg for file_count should be 1.0 for all months (always 1 file).
         for m in &result.months {
             assert_eq!(m.rolling_avg.get("file_count"), Some(&Some(1.0)));
@@ -1744,7 +1788,7 @@ mod tests {
                 )
             })
             .collect();
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         // Should have a trend for complexity_median with positive slope.
         let trend = result.trends.get("complexity_median").unwrap();
         assert!(trend.slope > 0.0);
@@ -1758,7 +1802,7 @@ mod tests {
             make_file("src/api/client.ts", 100, 8, 0),
             make_file("lib/utils.ts", 30, 1, 0),
         ])];
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         let group_names: Vec<&str> = result.groups.iter().map(|g| g.group.as_str()).collect();
         assert!(group_names.contains(&"src"));
         assert!(group_names.contains(&"lib"));
@@ -1770,7 +1814,7 @@ mod tests {
             make_file("src/a.ts", 100, 20, 0),
             make_file("src/b.ts", 100, 15, 0),
         ])];
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         // First month: all top files are newcomers.
         assert_eq!(result.months[0].leaderboard_newcomers.len(), 2);
     }
@@ -1787,7 +1831,7 @@ mod tests {
                 make_file("src/c.ts", 100, 18, 0),
             ]),
         ];
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         // src/b.ts was in month 1 top, not in month 2 → departure.
         assert_eq!(result.months[1].leaderboard_departures.len(), 1);
         assert_eq!(result.months[1].leaderboard_departures[0].file, "src/b.ts");
@@ -1800,7 +1844,7 @@ mod tests {
             .iter()
             .map(|m| {
                 let snap = make_snapshot(m, vec![]);
-                aggregate_month(&snap, None, None)
+                aggregate_month(&snap, None, None, None)
             })
             .collect();
         let selected = select_distribution_months(&months);
@@ -1837,7 +1881,7 @@ mod tests {
                         distinct_authors: 1,
                     }],
                 };
-                aggregate_month(&snap, Some(&churn), None)
+                aggregate_month(&snap, Some(&churn), None, None)
             })
             .collect();
         let persistent = compute_persistent_hotspots(&months);
@@ -1860,7 +1904,7 @@ mod tests {
                 make_file("c.ts", 100, 17, 0),
             ]),
         ];
-        let result = aggregate_all(&snaps, None, &[], 1).unwrap();
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
         assert!(result.effect_sizes.first_vs_last.cohens_d > 0.0);
         assert_eq!(result.effect_sizes.first_vs_last.n_before, 3);
         assert_eq!(result.effect_sizes.first_vs_last.n_after, 3);
@@ -1897,7 +1941,7 @@ mod tests {
             },
         ]);
 
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let m = &result.months[0];
 
         assert_eq!(m.test_file_count, Some(2));
@@ -1922,7 +1966,7 @@ mod tests {
         let snap = make_snapshot("2024-01", vec![
             make_file("src/a.ts", 100, 5, 0),
         ]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let m = &result.months[0];
         assert!(m.test_file_count.is_none());
         assert!(m.test_to_code_ratio.is_none());
@@ -1936,7 +1980,7 @@ mod tests {
             make_file("c.ts", 200, 1, 0),
             make_file("d.ts", 400, 1, 0),
         ]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let m = &result.months[0];
         // median of [50, 100, 200, 400] = 150
         assert!((m.loc_median - 150.0).abs() < 0.01, "expected 150, got {}", m.loc_median);
@@ -1948,7 +1992,7 @@ mod tests {
         let mut index = make_file("src/index.ts", 100, 1, 0);
         index.imported_by = Vec::new(); // no importers
         let snap = make_snapshot("2024-01", vec![index]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         assert_eq!(result.months[0].orphan_count, 0);
     }
 
@@ -1959,7 +2003,7 @@ mod tests {
         let mut referenced = make_file("src/used.ts", 100, 1, 0);
         referenced.imported_by = vec!["src/lonely.ts".to_string()];
         let snap = make_snapshot("2024-01", vec![orphan, referenced]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         assert_eq!(result.months[0].orphan_count, 1);
         assert_eq!(result.months[0].top_orphans[0].file, "src/lonely.ts");
     }
@@ -1971,7 +2015,7 @@ mod tests {
         f.type_cast_count = 3;
         f.non_null_assertion_count = 5;
         let snap = make_snapshot("2024-01", vec![f]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         // 10 ops / 1000 LOC * 1000 = 10.0
         assert!((result.months[0].unsafe_type_ops_per_kloc - 10.0).abs() < 0.01);
     }
@@ -1982,7 +2026,7 @@ mod tests {
         f.blank_lines = 10;
         f.comment_lines = 20;
         let snap = make_snapshot("2024-01", vec![f]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         // code_lines = 100 - 10 - 20 = 70
         // density = 20 / 70 ≈ 0.2857
         let density = result.months[0].comment_density;
@@ -1995,7 +2039,7 @@ mod tests {
         a.imports = vec!["./b".into(), "./c".into()];
         a.imported_by = vec!["d.ts".into()];
         let snap = make_snapshot("2024-01", vec![a]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let coupled = &result.months[0].top_coupled;
         assert_eq!(coupled.len(), 1);
         assert_eq!(coupled[0].fan_out, 2);
@@ -2011,7 +2055,7 @@ mod tests {
         let mut b = make_file("b.ts", 100, 3, 0);
         b.function_locs = vec![20, 40];
         let snap = make_snapshot("2024-01", vec![a, b]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let m = &result.months[0];
         // sorted: [10, 20, 30, 40, 50], median=30, avg=30, p90≈46
         assert!((m.fn_loc_median - 30.0).abs() < 0.01, "median: {}", m.fn_loc_median);
@@ -2024,7 +2068,7 @@ mod tests {
         let mut a = make_file("a.ts", 100, 0, 0);
         a.function_locs = vec![];
         let snap = make_snapshot("2024-01", vec![a]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let m = &result.months[0];
         assert_eq!(m.fn_loc_median, 0.0);
         assert_eq!(m.fn_loc_avg, 0.0);
@@ -2043,7 +2087,7 @@ mod tests {
             "../bar".into(),
         ];
         let snap = make_snapshot("2024-01", vec![a]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         let m = &result.months[0];
         // react, lodash, @types/react = 3 distinct external deps
         assert_eq!(m.distinct_external_deps, 3);
@@ -2059,7 +2103,7 @@ mod tests {
             "@scope/pkg/deep".into(),
         ];
         let snap = make_snapshot("2024-01", vec![a]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         // Both normalize to @scope/pkg → 1 distinct.
         assert_eq!(result.months[0].distinct_external_deps, 1);
         assert_eq!(result.months[0].external_dep_count, 2);
@@ -2070,7 +2114,7 @@ mod tests {
         let mut a = make_file("a.ts", 100, 1, 0);
         a.imports = vec!["./foo".into(), "../bar".into()];
         let snap = make_snapshot("2024-01", vec![a]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         assert_eq!(result.months[0].distinct_external_deps, 0);
     }
 
@@ -2115,7 +2159,7 @@ mod tests {
                 },
             ],
         };
-        let result = aggregate_all(&snaps, Some(&churn), &[], 1).unwrap();
+        let result = aggregate_all(&snaps, Some(&churn), None, &[], 1).unwrap();
         let m1 = &result.months[1]; // 2024-03
         // a.ts was touched in 2024-03 → age 0
         // b.ts was last touched in 2024-01 → age 2
@@ -2127,7 +2171,7 @@ mod tests {
     #[test]
     fn code_age_without_churn_is_zero() {
         let snap = make_snapshot("2024-01", vec![make_file("a.ts", 100, 5, 0)]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         assert_eq!(result.months[0].median_file_age_months, 0.0);
         assert!(result.months[0].stale_files.is_empty());
     }
@@ -2139,7 +2183,7 @@ mod tests {
         let mut f2 = make_file("b.ts", 200, 10, 0);
         f2.export_count = 7;
         let snap = make_snapshot("2024-01", vec![f1, f2]);
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         assert_eq!(result.months[0].total_exports, 10);
         assert_eq!(result.months[0].exports_per_file, 5.0);
     }
@@ -2152,9 +2196,122 @@ mod tests {
         f2.in_cycle = true;
         let mut snap = make_snapshot("2024-01", vec![f1, f2]);
         snap.cycles = vec![CycleGroup { files: vec!["a.ts".into(), "b.ts".into()] }];
-        let result = aggregate_all(&[snap], None, &[], 1).unwrap();
+        let result = aggregate_all(&[snap], None, None, &[], 1).unwrap();
         assert_eq!(result.months[0].cycle_count, 1);
         assert_eq!(result.months[0].files_in_cycles, 2);
         assert_eq!(result.months[0].top_cycles.len(), 1);
+    }
+
+    #[test]
+    fn aggregate_with_rework() {
+        let snaps = vec![make_snapshot("2024-01", vec![
+            make_file("src/a.ts", 100, 5, 0),
+            make_file("src/b.ts", 200, 10, 0),
+        ])];
+        let rework = ReworkReport {
+            generated_at: String::new(),
+            repo: String::new(),
+            branch: "main".to_string(),
+            intervals: vec![ReworkInterval {
+                month: "2024-01".to_string(),
+                files: vec![
+                    FileRework {
+                        file: "src/a.ts".to_string(),
+                        rework_lines_2w: 5,
+                        rework_lines_4w: 10,
+                        rework_lines_8w: 15,
+                        total_lines_changed: 50,
+                    },
+                    FileRework {
+                        file: "src/b.ts".to_string(),
+                        rework_lines_2w: 3,
+                        rework_lines_4w: 6,
+                        rework_lines_8w: 9,
+                        total_lines_changed: 30,
+                    },
+                ],
+            }],
+        };
+        let result = aggregate_all(&snaps, None, Some(&rework), &[], 1).unwrap();
+        let m = &result.months[0];
+
+        // Lines should be summed across files.
+        assert_eq!(m.rework_lines_2w, Some(8));   // 5 + 3
+        assert_eq!(m.rework_lines_4w, Some(16));   // 10 + 6
+        assert_eq!(m.rework_lines_8w, Some(24));   // 15 + 9
+
+        // Ratios: total_changed = 50 + 30 = 80.
+        let r2w = m.rework_ratio_2w.unwrap();
+        let r4w = m.rework_ratio_4w.unwrap();
+        let r8w = m.rework_ratio_8w.unwrap();
+        assert!((r2w - 8.0 / 80.0).abs() < 0.001);
+        assert!((r4w - 16.0 / 80.0).abs() < 0.001);
+        assert!((r8w - 24.0 / 80.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn aggregate_no_rework_gives_none() {
+        let snaps = vec![make_snapshot("2024-01", vec![
+            make_file("src/a.ts", 100, 5, 0),
+        ])];
+        let result = aggregate_all(&snaps, None, None, &[], 1).unwrap();
+        let m = &result.months[0];
+        assert!(m.rework_lines_2w.is_none());
+        assert!(m.rework_ratio_2w.is_none());
+    }
+
+    #[test]
+    fn aggregate_rework_zero_changed_lines() {
+        let snaps = vec![make_snapshot("2024-01", vec![
+            make_file("src/a.ts", 100, 5, 0),
+        ])];
+        let rework = ReworkReport {
+            generated_at: String::new(),
+            repo: String::new(),
+            branch: "main".to_string(),
+            intervals: vec![ReworkInterval {
+                month: "2024-01".to_string(),
+                files: vec![FileRework {
+                    file: "src/a.ts".to_string(),
+                    rework_lines_2w: 0,
+                    rework_lines_4w: 0,
+                    rework_lines_8w: 0,
+                    total_lines_changed: 0,
+                }],
+            }],
+        };
+        let result = aggregate_all(&snaps, None, Some(&rework), &[], 1).unwrap();
+        let m = &result.months[0];
+        // With zero total changed lines, ratios should be 0.0 (not NaN/panic).
+        assert_eq!(m.rework_ratio_2w, Some(0.0));
+    }
+
+    #[test]
+    fn aggregate_rework_in_rolling_avg() {
+        // Verify rework metrics flow through the rolling average pipeline.
+        let rework = ReworkReport {
+            generated_at: String::new(),
+            repo: String::new(),
+            branch: "main".to_string(),
+            intervals: (1..=5).map(|i| ReworkInterval {
+                month: format!("2024-{:02}", i),
+                files: vec![FileRework {
+                    file: "src/a.ts".to_string(),
+                    rework_lines_2w: i * 2,
+                    rework_lines_4w: i * 4,
+                    rework_lines_8w: i * 6,
+                    total_lines_changed: 100,
+                }],
+            }).collect(),
+        };
+        let snaps: Vec<Snapshot> = (1..=5)
+            .map(|i| make_snapshot(&format!("2024-{:02}", i), vec![
+                make_file("src/a.ts", 100, 5, 0),
+            ]))
+            .collect();
+        let result = aggregate_all(&snaps, None, Some(&rework), &[], 1).unwrap();
+        // The last month should have a rolling average for rework_ratio_4w.
+        let last = result.months.last().unwrap();
+        assert!(last.rolling_avg.contains_key("rework_ratio_4w"));
     }
 }

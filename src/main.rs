@@ -13,6 +13,7 @@ mod git_utils;
 mod import_graph;
 mod metrics;
 mod report;
+mod rework;
 mod scan;
 mod snapshot;
 mod stats;
@@ -24,7 +25,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::Datelike;
 use clap::{Parser, Subcommand};
 
@@ -152,6 +153,28 @@ enum Command {
         #[arg(long, default_value = "4")]
         parallelism: usize,
     },
+    /// Analyse git history to compute rework rates (re-changed lines) by month.
+    Rework {
+        /// Path to the git repository (defaults to current directory).
+        #[arg(long = "repo", default_value = ".")]
+        repo: PathBuf,
+
+        /// Branch to walk (defaults to main).
+        #[arg(long, default_value = "main")]
+        branch: String,
+
+        /// Earliest month in YYYY-MM format (defaults to 2019-01).
+        #[arg(long, default_value = "2019-01")]
+        since: String,
+
+        /// Latest month in YYYY-MM format (defaults to current month).
+        #[arg(long)]
+        until: Option<String>,
+
+        /// Write JSON output to this file instead of stdout.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Aggregate per-month snapshots into a single report.
     Aggregate {
         /// Directory containing per-month snapshot JSON files.
@@ -161,6 +184,10 @@ enum Command {
         /// Path to churn JSON file.
         #[arg(long)]
         churn: Option<PathBuf>,
+
+        /// Path to rework JSON file.
+        #[arg(long)]
+        rework: Option<PathBuf>,
 
         /// Path to events JSON file.
         #[arg(long)]
@@ -261,14 +288,28 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+        Some(Command::Rework {
+            repo,
+            branch,
+            since,
+            until,
+            output,
+        }) => {
+            let until = until.unwrap_or_else(|| {
+                let now = chrono::Utc::now();
+                format!("{:04}-{:02}", now.year(), now.month())
+            });
+            run_rework(&repo, &branch, &since, &until, &cli.excludes, output.as_deref())
+        }
         Some(Command::Aggregate {
             snapshots_dir,
             churn,
+            rework,
             events,
             group_by,
             output,
             embed: _embed,
-        }) => run_aggregate(&snapshots_dir, churn.as_deref(), events.as_deref(), group_by, output.as_deref()),
+        }) => run_aggregate(&snapshots_dir, churn.as_deref(), rework.as_deref(), events.as_deref(), group_by, output.as_deref()),
         None => {
             // Backwards compat: no subcommand means scan.
             let root = cli.root.unwrap_or_else(|| PathBuf::from("."));
@@ -313,9 +354,46 @@ fn run_scan(root: &Path, excludes: &[String], json: bool) -> Result<()> {
     Ok(())
 }
 
+fn run_rework(
+    repo_path: &Path,
+    branch: &str,
+    since: &str,
+    until: &str,
+    excludes: &[String],
+    output: Option<&std::path::Path>,
+) -> Result<()> {
+    let start = Instant::now();
+
+    let repo = repo_path.canonicalize()?;
+    let report = rework::run_with_progress(&repo, branch, since, until, excludes, None, None)?;
+
+    let elapsed = start.elapsed();
+    eprintln!(
+        "{} intervals in {:.2}s",
+        report.intervals.len(),
+        elapsed.as_secs_f64()
+    );
+
+    match output {
+        Some(path) => {
+            let mut file = std::fs::File::create(path)?;
+            serde_json::to_writer_pretty(&mut file, &report)?;
+            writeln!(file)?;
+            eprintln!("Output written to {}", path.display());
+        }
+        None => {
+            serde_json::to_writer_pretty(std::io::stdout(), &report)?;
+            println!();
+        }
+    }
+
+    Ok(())
+}
+
 fn run_aggregate(
     snapshots_dir: &Path,
     churn_path: Option<&std::path::Path>,
+    rework_path: Option<&std::path::Path>,
     events_path: Option<&std::path::Path>,
     group_by: usize,
     output: Option<&std::path::Path>,
@@ -329,12 +407,21 @@ fn run_aggregate(
         .map(aggregate::load_churn)
         .transpose()?;
 
+    let rework = rework_path
+        .map(|p| -> Result<types::ReworkReport> {
+            let content = std::fs::read_to_string(p)
+                .with_context(|| format!("cannot read rework file: {}", p.display()))?;
+            serde_json::from_str(&content)
+                .with_context(|| format!("cannot parse rework file: {}", p.display()))
+        })
+        .transpose()?;
+
     let events = events_path
         .map(aggregate::load_events)
         .transpose()?
         .unwrap_or_default();
 
-    let report = aggregate::aggregate_all(&snapshots, churn.as_ref(), &events, group_by)?;
+    let report = aggregate::aggregate_all(&snapshots, churn.as_ref(), rework.as_ref(), &events, group_by)?;
 
     let elapsed = start.elapsed();
     eprintln!(
