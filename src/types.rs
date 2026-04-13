@@ -137,6 +137,45 @@ pub struct ChurnReport {
     pub intervals: Vec<ChurnInterval>,
 }
 
+// ── Rework types ───────────────────────────────────────────────────
+
+/// Rework metrics for a single file within one monthly interval.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileRework {
+    /// Path relative to the repository root.
+    pub file: String,
+    /// Lines reworked within 2 weeks of being added/changed.
+    pub rework_lines_2w: usize,
+    /// Lines reworked within 4 weeks.
+    pub rework_lines_4w: usize,
+    /// Lines reworked within 8 weeks.
+    pub rework_lines_8w: usize,
+    /// Total lines changed (added + removed) this month.
+    pub total_lines_changed: usize,
+}
+
+/// Rework data for a single monthly interval.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReworkInterval {
+    /// Month in YYYY-MM format.
+    pub month: String,
+    /// Per-file rework records.
+    pub files: Vec<FileRework>,
+}
+
+/// Top-level rework output.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ReworkReport {
+    /// ISO 8601 timestamp of when the report was generated.
+    pub generated_at: String,
+    /// Path to the analysed repository.
+    pub repo: String,
+    /// Branch that was walked.
+    pub branch: String,
+    /// Per-month rework intervals.
+    pub intervals: Vec<ReworkInterval>,
+}
+
 // ── Snapshot (monthly snapshot file, extends ProjectMetrics with commit/month) ──
 
 /// A monthly snapshot file as written to the cache directory.
@@ -307,6 +346,20 @@ pub struct MonthAggregate {
     // r[impl aggregate.import-depth]
     pub max_import_depth: usize,
     pub avg_import_depth: f64,
+
+    // ── Rework metrics ───────────────────────────────────────────────
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_lines_2w: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_lines_4w: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_lines_8w: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_ratio_2w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_ratio_4w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rework_ratio_8w: Option<f64>,
 
     // ── Test metrics (all Option for backwards compatibility) ────────
     #[serde(default, skip_serializing_if = "Option::is_none")]
